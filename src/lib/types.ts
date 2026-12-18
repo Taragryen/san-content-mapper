@@ -26,7 +26,4 @@ export interface SanIR {
     template: TemplateNode[];
 }
 
-export type Code =
-    | string
-    | (Range & { source: 'script' | 'template' })
-    | { prefix: string; anchor: number };
+export type Code = string | (Range & { source: 'script' | 'template' }) | { prefix: string; anchor: number };

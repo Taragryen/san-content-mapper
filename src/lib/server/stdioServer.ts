@@ -1,10 +1,17 @@
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
 import type { ContentMapper } from '../mapper/contentMapper.js';
-import type { CloseProjectParams, InitializeParams, InitializeResult, OpenProjectParams, TransformParams } from '../protocol.js';
+import type {
+    CloseProjectParams,
+    InitializeParams,
+    InitializeResult,
+    OpenProjectParams,
+    TransformParams
+} from '../protocol.js';
 
 export function runMapperServer(mapper: ContentMapper) {
     const rpc = createMessageConnection(
         new StreamMessageReader(process.stdin),
+        // oxlint-disable-next-line no-restricted-properties -- JSON-RPC owns stdout.
         new StreamMessageWriter(process.stdout)
     );
     rpc.onRequest('initialize', ({ positionEncodings }: InitializeParams): InitializeResult => {

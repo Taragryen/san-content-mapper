@@ -31,18 +31,31 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     const ir = computed((): SanIR | TransformDiagnostic => {
         const ranges = blocks();
         if (!ranges.script || !ranges.template) {
-            return { code: 1001, start: 0, length: Math.min(1, content().length),
-                messageText: 'Expected <script> and <template> blocks.' };
+            return {
+                code: 1001,
+                start: 0,
+                length: Math.min(1, content().length),
+                messageText: 'Expected <script> and <template> blocks.'
+            };
         }
         const analysis = script();
         if (!analysis) {
-            return { code: 1002, start: ranges.script.start, length: scriptText().length,
-                messageText: 'Expected export default defineComponent(...).' };
+            return {
+                code: 1002,
+                start: ranges.script.start,
+                length: scriptText().length,
+                messageText: 'Expected export default defineComponent(...).'
+            };
         }
         const nodes = template();
         if (nodes instanceof TemplateError) {
             const { start, end } = nodes.range;
-            return { code: 1003, start: ranges.template.start + start, length: end - start, messageText: nodes.message };
+            return {
+                code: 1003,
+                start: ranges.template.start + start,
+                length: end - start,
+                messageText: nodes.message
+            };
         }
         return {
             content: content(),

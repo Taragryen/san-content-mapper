@@ -10,15 +10,29 @@ function check(source: string, errors: string[] = []) {
     const dir = mkdtempSync('.fixture-');
     try {
         writeFileSync(dir + '/Example.san', source);
-        writeFileSync(dir + '/tsconfig.json', JSON.stringify({
-            compilerOptions: { strict: true, noEmit: true, skipLibCheck: true },
-            contentMappers: [{ package: '..' }],
-            include: ['*.san']
-        }));
-        const run = spawnSync(process.execPath, [
-            'node_modules/typescript/bin/tsc', '-p', dir, '--runExternalCode',
-            '--noEmit', '--pretty', 'false', '--locale', 'en'
-        ], { encoding: 'utf8', timeout: 15000 });
+        writeFileSync(
+            dir + '/tsconfig.json',
+            JSON.stringify({
+                compilerOptions: { strict: true, noEmit: true, skipLibCheck: true },
+                contentMappers: [{ package: '..' }],
+                include: ['*.san']
+            })
+        );
+        const run = spawnSync(
+            process.execPath,
+            [
+                'node_modules/typescript/bin/tsc',
+                '-p',
+                dir,
+                '--runExternalCode',
+                '--noEmit',
+                '--pretty',
+                'false',
+                '--locale',
+                'en'
+            ],
+            { encoding: 'utf8', timeout: 15000 }
+        );
         if (run.error) throw run.error;
         const output = run.stdout + run.stderr;
         assert.equal(run.status, errors.length ? 2 : 0, output);
@@ -40,19 +54,26 @@ test('maps both diagnostics across comments, emoji and CRLF', () => {
 test('accepts corrected fields', () => check(valid));
 
 test('preserves script diagnostics', () => {
-    check(valid.replace('import {', 'const n: number = "x";\nimport {'), [
-        'Example.san(16,7): error TS2322'
-    ]);
+    check(valid.replace('import {', 'const n: number = "x";\nimport {'), ['Example.san(16,7): error TS2322']);
 });
 
 test('nested loops respect inner and outer scopes', () => {
-    check(valid.replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
-        .replace('{{ item.title }}', '<b s-for="child in item.children">{{ child.value }} {{ item.title }}</b>'));
+    check(
+        valid
+            .replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
+            .replace(
+                '{{ item.title }}',
+                '<b s-for="child in item.children">{{ child.value }} {{ item.title }}</b>'
+            )
+    );
 });
 
 test('loop binding may shadow the outer binding used by its iterable', () => {
-    check(valid.replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
-        .replace('{{ item.title }}', '<b s-for="item in item.children">{{ item.value }}</b>'));
+    check(
+        valid
+            .replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
+            .replace('{{ item.title }}', '<b s-for="item in item.children">{{ item.value }}</b>')
+    );
 });
 
 test('a comment that resembles an export does not break the script', () => {
@@ -78,39 +99,50 @@ export default defineComponent({
 }
 
 test('San conditions narrow nullable fields in their own branches', () => {
-    check(component(`<div s-if="user">{{ user.name }}</div>
+    check(
+        component(`<div s-if="user">{{ user.name }}</div>
 <div s-else-if="selected > 0">{{ fallback }}</div>
-<div s-else>{{ user.name }}</div>`), ['Example.san(4,16): error TS18047']);
+<div s-else>{{ user.name }}</div>`),
+        ['Example.san(4,16): error TS18047']
+    );
 });
 
 test('loop aliases, trackby, method calls and computed keys share the right scope', () => {
-    check(component(`<li s-for="item, i in list trackby item.id">
+    check(
+        component(`<li s-for="item, i in list trackby item.id">
     {{ label(i) }} {{ item.title }} {{ list[i].title }}
     {{ selected === i ? list[selected].title : fallback }}
-</li>`));
+</li>`)
+    );
 });
 
 test('dynamic keys, binary operands, index types and trackby retain their exact positions', () => {
-    check(component(`<li s-for="item, i in list trackby item.wrong">
+    check(
+        component(`<li s-for="item, i in list trackby item.wrong">
     {{ list[i].wrong + item.wrong }}
     {{ i.wrong }}
-</li>`), [
-        'Example.san(2,41): error TS2339',
-        'Example.san(3,16): error TS2339',
-        'Example.san(3,29): error TS2339',
-        'Example.san(4,10): error TS2339'
-    ]);
+</li>`),
+        [
+            'Example.san(2,41): error TS2339',
+            'Example.san(3,16): error TS2339',
+            'Example.san(3,29): error TS2339',
+            'Example.san(4,10): error TS2339'
+        ]
+    );
 });
 
 test('maps attributes, bindings and the input of a filter without treating filters as data', () => {
-    check(component(`<!--👋 {{ list[0].wrong }}--><div title="{{ list[0].wrong }}">
+    check(
+        component(`<!--👋 {{ list[0].wrong }}--><div title="{{ list[0].wrong }}">
     <input value="{=list[0].wrong=}">
     {{ list[0].wrong | upper }}
-</div>`), [
-        'Example.san(2,53): error TS2339',
-        'Example.san(3,29): error TS2339',
-        'Example.san(4,16): error TS2339'
-    ]);
+</div>`),
+        [
+            'Example.san(2,53): error TS2339',
+            'Example.san(3,29): error TS2339',
+            'Example.san(4,16): error TS2339'
+        ]
+    );
 });
 
 test('San syntax errors become diagnostics in the component', () => {

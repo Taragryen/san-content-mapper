@@ -24,7 +24,8 @@ function verifySpans(content: string, result: TransformResult) {
         }
         assert.ok(start >= previousEnd && length > 0);
         assert.ok(original >= 0 && original + size <= content.length);
-        if (kind === 0) assert.equal(result.text.slice(start, start + length), content.slice(original, original + size));
+        if (kind === 0)
+            assert.equal(result.text.slice(start, start + length), content.slice(original, original + size));
         previousEnd = start + length;
     }
 }
@@ -89,8 +90,13 @@ test('only the real default export is rewritten', t => {
     const result = mapper.transform({ ...file, content });
     verifySpans(content, result);
     assert.ok(result.text.startsWith(comment));
-    assert.equal(mapper.transform({ ...file, content: content.replace('default defineComponent({ init', 'default other({ init') })
-        .diagnostics?.[0]?.code, 1002);
+    assert.equal(
+        mapper.transform({
+            ...file,
+            content: content.replace('default defineComponent({ init', 'default other({ init')
+        }).diagnostics?.[0]?.code,
+        1002
+    );
 });
 
 test('s-for maps the actual directive, even after a duplicate attribute value', t => {
@@ -106,21 +112,27 @@ test('s-for maps the actual directive, even after a duplicate attribute value', 
 
 test('codegen extensions receive the IR and can contribute mapped code', t => {
     const mapper = createContentMapper({
-        codegen: [function* (ir, prefix) {
-            const node = ir.template[0];
-            if (node?.kind === 'read') {
-                yield 'void ' + prefix + 'ctx.';
-                yield { source: 'template', ...node.path };
-                yield ';\n';
+        codegen: [
+            function* (ir, prefix) {
+                const node = ir.template[0];
+                if (node?.kind === 'read') {
+                    yield 'void ' + prefix + 'ctx.';
+                    yield { source: 'template', ...node.path };
+                    yield ';\n';
+                }
             }
-        }]
+        ]
     });
     t.after(mapper.dispose);
     mapper.openProject(params);
     const content = template + script;
     const result = mapper.transform({ ...file, content });
     verifySpans(content, result);
-    assert.equal(result.mappings.filter(([, , start, , kind]) => kind === 0 && start === content.indexOf('a }}')).length, 2);
+    assert.equal(
+        result.mappings.filter(([, , start, , kind]) => kind === 0 && start === content.indexOf('a }}'))
+            .length,
+        2
+    );
 });
 
 test('editing an invalid condition recovers without reopening the project', t => {

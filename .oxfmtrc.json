@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": ["dist/**", "coverage/**", "pnpm-lock.yaml", "**/*.san", "tests/fixtures/**"],
+  "printWidth": 110,
+  "singleQuote": true,
+  "sortPackageJson": false,
+  "overrides": [
+    {
+      "files": ["**/*.ts"],
+      "options": {
+        "arrowParens": "avoid",
+        "semi": true,
+        "trailingComma": "none"
+      }
+    }
+  ]
+}

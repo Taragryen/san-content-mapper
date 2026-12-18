@@ -37,7 +37,11 @@ function collect(expr: san.Expr, roots: Root[], method = false): boolean {
 
 // Locate references in San's evaluation order. Keep operators, quotes and
 // property names verbatim. A single pipe starts a San filter, unlike logical OR.
-export function locateExpression(source: string, range: Range, expr: san.Expr): TemplateExpression | undefined {
+export function locateExpression(
+    source: string,
+    range: Range,
+    expr: san.Expr
+): TemplateExpression | undefined {
     const expected: Root[] = [];
     if (!collect(expr, expected)) return;
     const roots: TemplateExpression['roots'] = [];

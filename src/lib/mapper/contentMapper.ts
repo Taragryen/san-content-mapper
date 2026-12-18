@@ -8,10 +8,10 @@ import { loadTypeScript, resolveTypeScriptPackageJson } from '../typescript/load
 
 export interface ContentMapper {
     readonly diagnosticSource: string;
-    openProject(params: OpenProjectParams): OpenProjectResult;
-    closeProject(handle: string): void;
-    transform(params: TransformParams): TransformResult;
-    dispose(): void;
+    openProject(this: void, params: OpenProjectParams): OpenProjectResult;
+    closeProject(this: void, handle: string): void;
+    transform(this: void, params: TransformParams): TransformResult;
+    dispose(this: void): void;
 }
 
 export interface MapperFrontend {

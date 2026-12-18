@@ -18,14 +18,18 @@ test('stdio negotiates UTF-16, handles project closure and exits on EOF', { time
     rpc.listen();
     await assert.rejects(rpc.sendRequest('initialize', { positionEncodings: ['utf-8'] }), /UTF-16/);
     assert.deepEqual(await rpc.sendRequest('initialize', { positionEncodings: ['utf-16'] }), {
-        diagnosticSource: 'san', positionEncoding: 'utf-16'
+        diagnosticSource: 'san',
+        positionEncoding: 'utf-16'
     });
     const projectHandle = 'stdio';
     await rpc.sendRequest('openProject', {
-        projectHandle, configFileName: resolve('playground/tsconfig.json'), compilerOptions: {}
+        projectHandle,
+        configFileName: resolve('playground/tsconfig.json'),
+        compilerOptions: {}
     });
     const params = {
-        projectHandle, fileName: resolve('Example.san'),
+        projectHandle,
+        fileName: resolve('Example.san'),
         content: '<template>{{ x }}</template><script>export default defineComponent({})</script>'
     };
     await rpc.sendRequest('transform', params);
