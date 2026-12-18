@@ -1,7 +1,7 @@
 import { computed, signal } from 'alien-signals';
 import type { TransformDiagnostic } from '../protocol.js';
 import { TemplateError } from '../template/compileTemplate.js';
-import type { SanIR } from '../types.js';
+import type { SanIR, TemplateSkip } from '../types.js';
 import type { IRPipeline } from './irPipeline.js';
 
 /** A source belongs to one file. Its analysis never retains native TypeScript nodes. */
@@ -21,7 +21,9 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     const script = computed(() => pipeline.compileScript(fileName, scriptText()));
     const template = computed(() => {
         try {
-            return pipeline.compileTemplate(templateText());
+            const skipped: TemplateSkip[] = [];
+            const nodes = pipeline.compileTemplate(templateText(), skipped);
+            return { nodes, skipped };
         } catch (error) {
             if (error instanceof TemplateError) return error;
             throw error;
@@ -47,21 +49,22 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
                 messageText: 'Expected export default defineComponent(...).'
             };
         }
-        const nodes = template();
-        if (nodes instanceof TemplateError) {
-            const { start, end } = nodes.range;
+        const compiled = template();
+        if (compiled instanceof TemplateError) {
+            const { start, end } = compiled.range;
             return {
                 code: 1003,
                 start: ranges.template.start + start,
                 length: end - start,
-                messageText: nodes.message
+                messageText: compiled.message
             };
         }
         return {
             content: content(),
             offsets: { script: ranges.script.start, template: ranges.template.start },
             script: analysis,
-            template: nodes
+            template: compiled.nodes,
+            skipped: compiled.skipped
         };
     });
     return { ir, update: (text: string) => content(text) };

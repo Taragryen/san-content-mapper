@@ -1,7 +1,7 @@
 import type san from 'san';
 import { ExprType, parseTemplate } from './sanParser.js';
-import type { Range, TemplateNode } from '../types.js';
-import { locateExpression } from './expression.js';
+import type { Range, TemplateNode, TemplateSkip } from '../types.js';
+import { locateExpression, splitExpressions } from './expression.js';
 import { type ElementLocation, indexTemplate } from './locations.js';
 
 export class TemplateError extends Error {
@@ -16,8 +16,14 @@ function directive(location: ElementLocation, name: string) {
     return location.attributes.get('s-' + name) ?? location.attributes.get('san-' + name);
 }
 
+function unwrap(source: string, range: Range) {
+    return source.startsWith('{{', range.start) && source.slice(range.end - 2, range.end) === '}}'
+        ? { start: range.start + 2, end: range.end - 2 }
+        : range;
+}
+
 /** San owns syntax and scoping. The location index supplies missing source ranges. */
-export function compileTemplate(source: string): TemplateNode[] {
+export function compileTemplate(source: string, skipped?: TemplateSkip[]): TemplateNode[] {
     const { masked, root, elements } = indexTemplate(source);
     let tree: san.ANode;
     try {
@@ -31,6 +37,29 @@ export function compileTemplate(source: string): TemplateNode[] {
     }
     if (!('children' in tree)) return [];
     let nextElement = 0;
+    const omissions: TemplateSkip[] = [];
+    const block = { start: 0, end: source.length };
+
+    function skip(range: Range, reason: TemplateSkip['reason'], attribute?: string) {
+        const value = source.slice(range.start, range.end);
+        const start = range.start + value.length - value.trimStart().length;
+        const end = start + value.trim().length;
+        omissions.push(attribute ? { start, end, reason, attribute } : { start, end, reason });
+    }
+
+    function locate(
+        range: Range,
+        expr: san.Expr | undefined,
+        reason: TemplateSkip['reason'],
+        attribute?: string
+    ) {
+        const path = expr && locateExpression(source, range, expr);
+        if (!path) skip(range, reason, attribute);
+        else if (source.slice(path.end, range.end).trim()) {
+            skip({ start: path.end, end: range.end }, 'filter');
+        }
+        return path;
+    }
 
     function locationFor(node: san.AElement): ElementLocation {
         const location = elements[nextElement];
@@ -48,8 +77,40 @@ export function compileTemplate(source: string): TemplateNode[] {
         return location;
     }
 
+    function interpolation(segment: san.Expr | undefined, range: Range, output: TemplateNode[]) {
+        const [input, ...filters] = splitExpressions(source, range, '|');
+        const path = locate(input!, segment, 'interpolation');
+        if (path?.roots.length) output.push({ kind: 'read', path });
+
+        // San removes raw/html and can append synthetic style/class filters.
+        // Only pair calls that actually occur in this interpolation.
+        const calls = segment?.type === ExprType.INTERP ? (segment as san.InterpExpr).filters : [];
+        let next = 0;
+        for (const filter of filters) {
+            const text = source.slice(filter.start, filter.end);
+            const match = /^\s*([\w$]+)\s*(?:\(([\s\S]*)\))?\s*$/d.exec(text);
+            const call = calls[next];
+            const name = call?.name.paths[0] as san.StringLiteral | undefined;
+            if (!match || !call || name?.value !== match[1]) {
+                skip(filter, 'filter');
+                continue;
+            }
+            next++;
+            // Filter signatures are not yet available on the template context.
+            const key = match.indices![1]!;
+            skip({ start: filter.start + key[0], end: filter.start + key[1] }, 'filter');
+            const args = match.indices?.[2];
+            if (!args || !match[2]?.trim()) continue;
+            const inner = { start: filter.start + args[0], end: filter.start + args[1] };
+            for (const [i, arg] of splitExpressions(source, inner, ',').entries()) {
+                if (!source.slice(arg.start, arg.end).trim()) continue;
+                const value = locate(arg, call.args[i], 'filter');
+                if (value?.roots.length) output.push({ kind: 'read', path: value });
+            }
+        }
+    }
+
     function reads(expr: san.Expr, range: Range, output: TemplateNode[]) {
-        if (!expr) return;
         const segments =
             expr.type === ExprType.TEXT
                 ? (expr as san.TextExpr).segs.filter(seg => seg.type === ExprType.INTERP)
@@ -59,17 +120,8 @@ export function compileTemplate(source: string): TemplateNode[] {
         for (const match of value.matchAll(/{{([\s\S]*?)}}(?!})/dg)) {
             const pair = match.indices?.[1];
             if (!pair || !match[1]?.trim()) continue;
-            const segment = segments[i++];
-            if (!segment) break;
-            const path = locateExpression(
-                source,
-                {
-                    start: range.start + pair[0],
-                    end: range.start + pair[1]
-                },
-                segment
-            );
-            if (path?.roots.length) output.push({ kind: 'read', path });
+            const inner = { start: range.start + pair[0], end: range.start + pair[1] };
+            interpolation(segments[i++], inner, output);
         }
     }
 
@@ -77,37 +129,82 @@ export function compileTemplate(source: string): TemplateNode[] {
         const test = node.directives.if ?? node.directives.elif;
         if (!test) return;
         const range = directive(loc, 'if') ?? directive(loc, 'elif') ?? directive(loc, 'else-if');
-        if (!range) return;
+        if (!range) {
+            skip(block, 'location');
+            return null;
+        }
         if (!test.value) throw new TemplateError('Expected a San condition.', range);
-        const wrapped = source.startsWith('{{', range.start);
-        return locateExpression(
-            source,
-            wrapped ? { start: range.start + 2, end: range.end - 2 } : range,
-            test.value
-        );
+        return locate(unwrap(source, range), test.value, 'condition') ?? null;
     }
 
-    function body(node: san.AElement, loc: ElementLocation): TemplateNode[] {
-        const output: TemplateNode[] = [];
+    function attributes(node: san.AElement, loc: ElementLocation, output: TemplateNode[]) {
+        for (const [name, range] of loc.attributes) {
+            if (/^(?:s|san)-/.test(name)) {
+                const key = name.slice(name.indexOf('-') + 1);
+                if (key === 'show' || key === 'html' || key === 'bind') {
+                    const path = locate(
+                        unwrap(source, range),
+                        node.directives[key]?.value,
+                        'directive',
+                        name
+                    );
+                    if (path) output.push({ kind: 'read', path });
+                } else if (!['for', 'if', 'elif', 'else-if', 'else'].includes(key)) {
+                    skip(range, 'directive', name);
+                }
+            } else if (
+                name.startsWith('var-') ||
+                (name.startsWith('attr-') && source.slice(range.start, range.end).includes('{{'))
+            ) {
+                skip(range, 'directive', name);
+            }
+        }
+        for (const event of node.events) {
+            const name = 'on-' + event.name;
+            const range = loc.attributes.get(name);
+            if (!range) {
+                skip(block, 'location', name);
+                continue;
+            }
+            // San strips successive modifier prefixes and injects an argument
+            // for a bare handler. Only the written part has a source range.
+            const text = source.slice(range.start, range.end);
+            const modifiers = /^(?:[a-z]+:)+/i.exec(text)?.[0] ?? '';
+            const implicit = !text.trimEnd().endsWith(')');
+            const expr = implicit ? { ...event.expr, args: [] } : event.expr;
+            const path = locate(
+                { start: range.start + modifiers.length, end: range.end },
+                expr,
+                'event',
+                name
+            );
+            if (path) output.push({ kind: 'event', name: event.name, path, implicit });
+        }
         for (const prop of node.props) {
             const range = loc.attributes.get(prop.name) ?? loc.attributes.get('prop-' + prop.name);
-            if (!range) continue;
+            if (!range) {
+                // San injects a style property when lowering s-show.
+                if (prop.name !== 'style' || !node.directives.show) skip(block, 'location', prop.name);
+                continue;
+            }
             if (prop.x) {
-                const path = locateExpression(
-                    source,
-                    { start: range.start + 2, end: range.end - 2 },
-                    prop.expr
-                );
-                if (path) output.push({ kind: 'read', path });
+                const path = locate({ start: range.start + 2, end: range.end - 2 }, prop.expr, 'binding');
+                if (path) output.push({ kind: 'binding', path });
             } else {
                 reads(prop.expr, range, output);
             }
         }
+    }
+
+    function body(node: san.AElement, loc: ElementLocation): TemplateNode[] {
+        const output: TemplateNode[] = [];
+        attributes(node, loc, output);
         let textIndex = 0;
         for (const child of node.children) {
             if ('textExpr' in child) {
                 const range = loc.texts[textIndex++];
                 if (range) reads(child.textExpr, range, output);
+                else skip(block, 'location');
                 continue;
             }
             const childLoc = locationFor(child);
@@ -115,44 +212,64 @@ export function compileTemplate(source: string): TemplateNode[] {
             if (child.directives.if) {
                 const first = condition(child, childLoc);
                 const branches = [{ condition: first, children }];
-                let supported = !!first;
                 for (const other of (child as san.AIfNode).elses ?? []) {
                     const otherLoc = locationFor(other);
                     const test = condition(other, otherLoc);
-                    if (!test && !other.directives.else) supported = false;
                     branches.push({ condition: test, children: body(other, otherLoc) });
                 }
-                if (supported) output.push({ kind: 'if', branches });
+                output.push({ kind: 'if', branches });
             } else {
                 output.push(...children);
             }
         }
-        const loop = node.directives.for;
+        return node.directives.for ? loopBody(node.directives.for, loc, output) : output;
+    }
+
+    function loopBody(loop: san.ADirectiveFor, loc: ElementLocation, output: TemplateNode[]): TemplateNode[] {
+        const fallback: TemplateNode = {
+            kind: 'fallback',
+            aliases: [loop.item, loop.index ?? '$index'],
+            children: output
+        };
         const range = directive(loc, 'for');
-        if (!loop || !range) return output;
+        if (!range) {
+            skip(block, 'location');
+            return [fallback];
+        }
         const value = source.slice(range.start, range.end);
         const match = /^\s*([\w$]+)(?:\s*,\s*([\w$]+))?\s+in\s+/di.exec(value);
         const item = match?.indices?.[1];
-        if (!match || !item || match[1] !== loop.item || match[2] !== loop.index) return [];
+        if (!match || !item || match[1] !== loop.item || match[2] !== loop.index) {
+            skip(range, 'location');
+            return [fallback];
+        }
         const start = range.start + match[0].length;
-        const track = loop.trackBy && /\s+trackby\s+/i.exec(value.slice(match[0].length));
-        const iterable = locateExpression(
-            source,
-            { start, end: track ? start + track.index : range.end },
-            loop.value
-        );
-        if (!iterable) return [];
+        let end = range.end;
+        if (loop.trackBy) {
+            // Anchor to San's parsed suffix. The iterable can itself contain " trackby ".
+            const key = loop.trackByRaw ? value.lastIndexOf(loop.trackByRaw) : -1;
+            const track = key >= 0 && /\s*trackby\s+$/i.exec(value.slice(0, key));
+            if (!track) {
+                skip(range, 'location');
+                return [fallback];
+            }
+            end = range.start + track.index;
+            const path = locate({ start: range.start + key, end: range.end }, loop.trackBy, 'trackby');
+            if (path) output.unshift({ kind: 'read', path });
+        }
+        const iterable = locate({ start, end }, loop.value, 'iterable');
         const at = ([a, b]: [number, number]) => ({ start: a + range.start, end: b + range.start });
         const index = match.indices?.[2];
-        if (track && loop.trackBy) {
-            const path = locateExpression(
-                source,
-                { start: start + track.index + track[0].length, end: range.end },
-                loop.trackBy
-            );
-            if (path) output.unshift({ kind: 'read', path });
+        if (!iterable) {
+            skip(at(item), 'alias');
+            if (index) skip(at(index), 'alias');
+            return [fallback];
         }
         return [{ kind: 'for', binding: at(item), index: index && at(index), iterable, children: output }];
     }
-    return body(tree, root);
+    const nodes = body(tree, root);
+    if (skipped) {
+        for (const omission of omissions.sort((a, b) => a.start - b.start)) skipped.push(omission);
+    }
+    return nodes;
 }

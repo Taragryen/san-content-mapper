@@ -76,9 +76,11 @@ The main entry exports the intermediate representation and transformation utilit
 ## Scope
 
 - Expects a TypeScript script using `export default defineComponent({...})` and a concrete `initData()` method.
-- Checks text and attribute interpolations, reads from two-way bindings, dynamic keys, component method arguments and common unary, binary and ternary expressions.
-- Supports `s-if`, `s-elif`, `s-else-if`, `s-else` and array loops such as `s-for="item, i in list trackby item.id"`. The index is a number.
-- For `{{ user.name | upper }}`, only the input expression is checked. Filter signatures, event handlers, writes, component props and object or array literals are outside this PoC. Unsupported expressions may be skipped.
+- Checks text and attribute interpolations, dynamic keys, component method arguments, unary, binary and ternary expressions, nested array and object literals, shorthand properties and spreads.
+- Supports `s-if`, `s-elif`, `s-else-if`, `s-else` and array loops such as `s-for="item, i in list trackby item.id"`. The index defaults to `$index` and has type `number`. Expressions in `s-show`, `s-html` and `s-bind` use the surrounding loop and branch scope.
+- Checks native event handlers and arguments after San modifiers such as `stop:prevent:`. A bare handler receives the event implicitly and may ignore it. `handler()` passes zero arguments. Explicit calls can use `$event`. Event types use the project's DOM library and `HTMLElementEventMap`, with `Event` as the fallback. Component props and custom event payloads are outside this check.
+- Checks whether two-way targets such as `{=user.name=}` are writable. The mapper does not infer the value supplied by an input. In `{{ name || fallback | format(user.id) }}`, it checks both operands and the filter argument. Filter signatures and return types are unchecked.
+- When a condition or iterable cannot be converted, the mapper keeps checking the branches or loop body. A failed guard cannot narrow types, and aliases of a failed loop use `any`. Codegen plugins can inspect `ir.skipped` for unchecked ranges and reasons. Direct callers can pass a `TemplateSkip[]` to `compileTemplate(source, skipped)`. Add `ir.offsets.template` to each half-open UTF-16 range to obtain file offsets. Skips do not produce compiler errors.
 - San syntax errors produce `san1003`. If a precise location is unavailable, the diagnostic covers the template block. The mapper targets the pinned San parser version and default delimiters.
 - Tested with the CLI and JSON-RPC. Editor behavior has not been verified. This package does not compile San components for runtime use.
 

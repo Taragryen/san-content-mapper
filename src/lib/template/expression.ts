@@ -20,6 +20,12 @@ function collect(expr: san.Expr, roots: Root[], method = false): boolean {
         }
         case T.INTERP:
             return collect((expr as san.InterpExpr).expr, roots);
+        case T.ARRAY:
+        case T.OBJECT:
+            // Object keys are static in San. Values include shorthand properties and spreads.
+            return (expr as san.ArrayLiteral | san.ObjectLiteral).items.every(item =>
+                collect(item.expr, roots)
+            );
         case T.UNARY:
             return collect((expr as san.UnaryExpr).expr, roots);
         case T.BINARY:
@@ -35,6 +41,30 @@ function collect(expr: san.Expr, roots: Root[], method = false): boolean {
     }
 }
 
+const tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w$]+|\.\.\.|\|\||===?|!==?|[<>]=?|&&|[^\s]/g;
+
+/** Split written filter chains and arguments without splitting strings,
+ * nested literals, nested calls or logical OR. San supplies the actual AST. */
+export function splitExpressions(source: string, range: Range, separator: '|' | ','): Range[] {
+    const text = source.slice(range.start, range.end);
+    if (!text.includes(separator)) return [range];
+    const parts: Range[] = [];
+    let start = range.start;
+    let depth = 0;
+    for (const match of text.matchAll(tokens)) {
+        const token = match[0];
+        if (token === '(' || token === '[' || token === '{') depth++;
+        if (token === ')' || token === ']' || token === '}') depth--;
+        if (!depth && token === separator) {
+            const end = range.start + match.index;
+            parts.push({ start, end });
+            start = end + 1;
+        }
+    }
+    parts.push({ start, end: range.end });
+    return parts;
+}
+
 // Locate references in San's evaluation order. Keep operators, quotes and
 // property names verbatim. A single pipe starts a San filter, unlike logical OR.
 export function locateExpression(
@@ -45,8 +75,8 @@ export function locateExpression(
     const expected: Root[] = [];
     if (!collect(expr, expected)) return;
     const roots: TemplateExpression['roots'] = [];
-    const tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w$]+|\|\||===?|!==?|[<>]=?|&&|[^\s]/g;
     const text = source.slice(range.start, range.end);
+    const delimiters: string[] = [];
     let previous = '';
     let end = range.start;
     for (const match of text.matchAll(tokens)) {
@@ -54,15 +84,29 @@ export function locateExpression(
         if (token === '|') break;
         const start = range.start + match.index;
         end = start + token.length;
-        if (/^[a-z_$]/i.test(token) && previous !== '.' && !['true', 'false', 'null'].includes(token)) {
+        const property = delimiters.at(-1) === '{' && (previous === '{' || previous === ',');
+        if (token === '(' || token === '[' || token === '{') delimiters.push(token);
+        if (token === ')' || token === ']' || token === '}') {
+            if (delimiters.pop() !== { ')': '(', ']': '[', '}': '{' }[token]) return;
+        }
+        // Only a colon after an object key introduces a value. A ternary's
+        // middle operand is a reference even when followed by a colon.
+        const key = property && /^\s*:/.test(text.slice(match.index + token.length));
+        if (
+            !key &&
+            /^[a-z_$]/i.test(token) &&
+            previous !== '.' &&
+            !['true', 'false', 'null'].includes(token)
+        ) {
             const root = expected[roots.length];
             if (!root || token !== root.name) return;
-            roots.push({ start, end, method: root.method });
-        } else if (/^[;={}\x60\\'"]$/.test(token)) {
+            const reference = { start, end, method: root.method };
+            roots.push(property ? { ...reference, shorthand: true } : reference);
+        } else if (/^[;=\x60\\'"]$/.test(token)) {
             return;
         }
         previous = token;
     }
-    if (roots.length !== expected.length || !previous) return;
+    if (delimiters.length || roots.length !== expected.length || !previous) return;
     return { start: range.start + text.length - text.trimStart().length, end, roots };
 }
