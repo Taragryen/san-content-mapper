@@ -38,7 +38,7 @@ export interface TransformDiagnostic {
 
 export type SpanMapping = [
     virtualStart: number, virtualLength: number,
-    originalStart: number, originalLength: number, kind: 0
+    originalStart: number, originalLength: number, kind: 0 | 1, features?: number
 ];
 
 export interface TransformResult {

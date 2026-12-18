@@ -18,10 +18,13 @@ function verifySpans(content: string, result: TransformResult) {
     assert.ok(result.mappings.length);
     let previousEnd = 0;
     for (const [start, length, original, size, kind] of result.mappings) {
-        assert.equal(kind, 0);
+        if (kind === 1) {
+            assert.equal(size, 0);
+            assert.match(result.text.slice(start, start + length), /^__san_+(ctx|instance)\.$/);
+        }
         assert.ok(start >= previousEnd && length > 0);
         assert.ok(original >= 0 && original + size <= content.length);
-        assert.equal(result.text.slice(start, start + length), content.slice(original, original + size));
+        if (kind === 0) assert.equal(result.text.slice(start, start + length), content.slice(original, original + size));
         previousEnd = start + length;
     }
 }
@@ -117,5 +120,15 @@ test('codegen extensions receive the IR and can contribute mapped code', t => {
     const content = template + script;
     const result = mapper.transform({ ...file, content });
     verifySpans(content, result);
-    assert.equal(result.mappings.filter(([, , start]) => start === content.indexOf('a }}')).length, 2);
+    assert.equal(result.mappings.filter(([, , start, , kind]) => kind === 0 && start === content.indexOf('a }}')).length, 2);
+});
+
+test('editing an invalid condition recovers without reopening the project', t => {
+    const mapper = createContentMapper();
+    t.after(mapper.dispose);
+    mapper.openProject(params);
+    const broken = '<template><b s-if="">{{ a }}</b></template>' + script;
+    assert.equal(mapper.transform({ ...file, content: broken }).diagnostics?.[0]?.code, 1003);
+    const content = broken.replace('s-if=""', 's-if="a"');
+    verifySpans(content, mapper.transform({ ...file, content }));
 });

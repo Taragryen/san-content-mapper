@@ -1,5 +1,6 @@
 import { computed, signal } from 'alien-signals';
 import type { TransformDiagnostic } from '../protocol.js';
+import { TemplateError } from '../template/compileTemplate.js';
 import type { SanIR } from '../types.js';
 import type { IRPipeline } from './irPipeline.js';
 
@@ -18,7 +19,14 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     const scriptText = blockText('script');
     const templateText = blockText('template');
     const script = computed(() => pipeline.compileScript(fileName, scriptText()));
-    const template = computed(() => pipeline.compileTemplate(templateText()));
+    const template = computed(() => {
+        try {
+            return pipeline.compileTemplate(templateText());
+        } catch (error) {
+            if (error instanceof TemplateError) return error;
+            throw error;
+        }
+    });
 
     const ir = computed((): SanIR | TransformDiagnostic => {
         const ranges = blocks();
@@ -31,11 +39,16 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
             return { code: 1002, start: ranges.script.start, length: scriptText().length,
                 messageText: 'Expected export default defineComponent(...).' };
         }
+        const nodes = template();
+        if (nodes instanceof TemplateError) {
+            const { start, end } = nodes.range;
+            return { code: 1003, start: ranges.template.start + start, length: end - start, messageText: nodes.message };
+        }
         return {
             content: content(),
             offsets: { script: ranges.script.start, template: ranges.template.start },
             script: analysis,
-            template: template()
+            template: nodes
         };
     });
     return { ir, update: (text: string) => content(text) };

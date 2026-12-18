@@ -31,7 +31,7 @@ tsc → start.ts → server.ts → stdio.ts → mapper.ts
                                           │
                                  project + file state
                                           │
-                .san → SFC blocks → script AST + template reads
+                .san → SFC blocks → script AST + San ANode
                                           │
                                     SanIR → codegen
                                           │
@@ -41,7 +41,8 @@ tsc → start.ts → server.ts → stdio.ts → mapper.ts
 - [Startup](packages/content-mapper/start.ts) enables the Node compile cache. The static [server entry](packages/content-mapper/server.ts) connects the mapper to JSON-RPC over stdio.
 - [Project state](packages/content-mapper/lib/mapper/contentMapper.ts) resolves TypeScript from the host project, keeps up to 16 recently used sources per project, and releases the parser on close.
 - [Source analysis](packages/content-mapper/lib/ir/sanSource.ts) tracks block text with alien-signals. htmlparser2 locates SFC blocks. The TypeScript 7.1 parser finds the default export. Ranges stay relative to their blocks until the final mapping step, so moving a block can reuse its analysis.
-- [Code generation](packages/content-mapper/lib/codegen) derives the template context from the component instance's `initData` return type. It emits property reads and nested loops. The [mapping layer](packages/content-mapper/lib/mappings/resolveCodeOffsets.ts) copies original spans and leaves generated helpers unmapped.
+- [Template analysis](packages/content-mapper/lib/template/compileTemplate.ts) calls San 3.15.6's `parseTemplate` and lowers its ANode tree into the template IR. The mapper uses San's development build so production CI retains parser errors. Because ANode lacks source offsets, [a separate index](packages/content-mapper/lib/template/locations.ts) tracks original text and attributes, masking comments without shifting UTF-16 positions.
+- [Code generation](packages/content-mapper/lib/codegen) derives the template context from the component instance's `initData` return type. It emits property reads, component calls, loops and conditionals. The [mapping layer](packages/content-mapper/lib/mappings/resolveCodeOffsets.ts) copies original spans and anchors generated receiver prefixes to the start of the following identifier for diagnostics.
 
 ## Development
 
@@ -52,6 +53,8 @@ The main entry exports the intermediate representation and transformation utilit
 ## Scope
 
 - Expects a TypeScript script using `export default defineComponent({...})` and a concrete `initData()` method.
-- Checks simple dotted paths in text interpolations and array loops of the form `s-for="item in list"`.
-- Template expressions still use a limited pattern matcher. Unsupported syntax may be skipped or misdiagnosed. Filters, index aliases, event handlers, conditional narrowing and component props are outside this PoC.
+- Checks text and attribute interpolations, reads from two-way bindings, dynamic keys, component method arguments and common unary, binary and ternary expressions.
+- Supports `s-if`, `s-elif`, `s-else-if`, `s-else` and array loops such as `s-for="item, i in list trackby item.id"`. The index is a number.
+- For `{{ user.name | upper }}`, only the input expression is checked. Filter signatures, event handlers, writes, component props and object or array literals are outside this PoC. Unsupported expressions may be skipped.
+- San syntax errors produce `san1003`. If a precise location is unavailable, the diagnostic covers the template block. The mapper targets the pinned San parser version and default delimiters.
 - Tested with the CLI and JSON-RPC. Editor behavior has not been verified. This package does not compile San components for runtime use.

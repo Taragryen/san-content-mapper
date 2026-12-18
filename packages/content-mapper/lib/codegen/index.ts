@@ -14,6 +14,7 @@ export function generateServiceScript(ir: SanIR, plugins: readonly CodegenPlugin
     while (ir.content.includes(prefix)) prefix += '_';
     const codes = [...generateScript(ir.script, prefix)];
     if (ir.template.length) {
+        codes.push(`declare const ${prefix}instance: InstanceType<typeof ${prefix}component>;\n`);
         codes.push(`declare const ${prefix}ctx: ReturnType<InstanceType<typeof ${prefix}component>["initData"]>;\n`);
         for (const code of generateTemplate(ir, prefix)) codes.push(code);
     }

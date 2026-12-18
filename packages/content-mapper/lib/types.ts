@@ -9,9 +9,15 @@ export interface ScriptIR {
     expressionAndRest: Range;
 }
 
+export interface TemplateExpression extends Range {
+    /** Identifiers that resolve against data, a loop binding or the component. */
+    roots: (Range & { method: boolean })[];
+}
+
 export type TemplateNode =
-    | { kind: 'read'; path: Range }
-    | { kind: 'for'; binding: Range; iterable: Range; children: TemplateNode[] };
+    | { kind: 'read'; path: TemplateExpression }
+    | { kind: 'for'; binding: Range; index?: Range; iterable: TemplateExpression; children: TemplateNode[] }
+    | { kind: 'if'; branches: { condition?: TemplateExpression; children: TemplateNode[] }[] };
 
 export interface SanIR {
     content: string;
@@ -20,4 +26,7 @@ export interface SanIR {
     template: TemplateNode[];
 }
 
-export type Code = string | (Range & { source: 'script' | 'template' });
+export type Code =
+    | string
+    | (Range & { source: 'script' | 'template' })
+    | { prefix: string; anchor: number };

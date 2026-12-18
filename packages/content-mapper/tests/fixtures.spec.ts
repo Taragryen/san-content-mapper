@@ -58,3 +58,72 @@ test('loop binding may shadow the outer binding used by its iterable', () => {
 test('a comment that resembles an export does not break the script', () => {
     check(valid.replace('export default', '// export default defineComponent({})\nexport default'));
 });
+
+function component(markup: string) {
+    return `<template>\n${markup}\n</template>
+<script lang="ts">
+import { defineComponent } from 'san';
+export default defineComponent({
+    initData() {
+        return {
+            user: null as { name: string } | null,
+            list: [{ title: 'San', id: 1 }],
+            selected: 0,
+            fallback: 'anonymous'
+        };
+    },
+    label(id: number) { return String(id); }
+});
+</script>`;
+}
+
+test('San conditions narrow nullable fields in their own branches', () => {
+    check(component(`<div s-if="user">{{ user.name }}</div>
+<div s-else-if="selected > 0">{{ fallback }}</div>
+<div s-else>{{ user.name }}</div>`), ['Example.san(4,16): error TS18047']);
+});
+
+test('loop aliases, trackby, method calls and computed keys share the right scope', () => {
+    check(component(`<li s-for="item, i in list trackby item.id">
+    {{ label(i) }} {{ item.title }} {{ list[i].title }}
+    {{ selected === i ? list[selected].title : fallback }}
+</li>`));
+});
+
+test('dynamic keys, binary operands, index types and trackby retain their exact positions', () => {
+    check(component(`<li s-for="item, i in list trackby item.wrong">
+    {{ list[i].wrong + item.wrong }}
+    {{ i.wrong }}
+</li>`), [
+        'Example.san(2,41): error TS2339',
+        'Example.san(3,16): error TS2339',
+        'Example.san(3,29): error TS2339',
+        'Example.san(4,10): error TS2339'
+    ]);
+});
+
+test('maps attributes, bindings and the input of a filter without treating filters as data', () => {
+    check(component(`<!--👋 {{ list[0].wrong }}--><div title="{{ list[0].wrong }}">
+    <input value="{=list[0].wrong=}">
+    {{ list[0].wrong | upper }}
+</div>`), [
+        'Example.san(2,53): error TS2339',
+        'Example.san(3,29): error TS2339',
+        'Example.san(4,16): error TS2339'
+    ]);
+});
+
+test('San syntax errors become diagnostics in the component', () => {
+    check(component('<div s-for="item in"></div>'), ['Example.san(2,13): error san1003']);
+});
+
+test('template calls check component method parameters', () => {
+    check(component('<p>{{ label(fallback) }}</p>'), ['Example.san(2,13): error TS2345']);
+});
+
+test('the same invalid field is checked in both sides of a ternary', () => {
+    check(component('<p>{{ selected > 0 ? list[0].bad : list[1].bad }}</p>'), [
+        'Example.san(2,30): error TS2339',
+        'Example.san(2,44): error TS2339'
+    ]);
+});
