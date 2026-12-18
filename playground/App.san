@@ -1,0 +1,26 @@
+<template>
+    <div>
+        <!-- 保留原始位置 -->
+        <h1>{{ user.name }}</h1>
+        <span>你好👋 {{ user.agee }}</span>
+        <ul>
+            <li s-for="item in list">
+                {{ item.title }}
+                {{ item.foo }}
+            </li>
+        </ul>
+    </div>
+</template>
+
+<script lang="ts">
+import { defineComponent } from 'san';
+
+export default defineComponent({
+    initData() {
+        return {
+            user: { name: 'Ricardo', age: 18 },
+            list: [{ title: 'Hello' }]
+        };
+    }
+});
+</script>
