@@ -1,6 +1,4 @@
 node_modules/
 .fixture-*/
 *.tsbuildinfo
-packages/content-mapper/**/*.js
-packages/content-mapper/**/*.js.map
-packages/content-mapper/**/*.d.ts
+/dist/

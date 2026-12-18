@@ -1,5 +1,5 @@
 {
   "compilerOptions": { "strict": true, "noEmit": true, "skipLibCheck": true },
-  "contentMappers": [{ "package": "san-content-mapper" }],
+  "contentMappers": [{ "package": ".." }],
   "include": ["*.san"]
 }

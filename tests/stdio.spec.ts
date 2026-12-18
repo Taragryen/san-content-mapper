@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
 
 test('stdio negotiates UTF-16, handles project closure and exits on EOF', { timeout: 10000 }, async t => {
-    const child = spawn(process.execPath, ['packages/content-mapper/start.js']);
+    const child = spawn(process.execPath, ['dist/start.js']);
     const exit = new Promise<number | null>(resolve => child.on('exit', resolve));
     const rpc = createMessageConnection(
         new StreamMessageReader(child.stdout),

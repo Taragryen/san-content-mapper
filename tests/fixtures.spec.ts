@@ -12,7 +12,7 @@ function check(source: string, errors: string[] = []) {
         writeFileSync(dir + '/Example.san', source);
         writeFileSync(dir + '/tsconfig.json', JSON.stringify({
             compilerOptions: { strict: true, noEmit: true, skipLibCheck: true },
-            contentMappers: [{ package: 'san-content-mapper' }],
+            contentMappers: [{ package: '..' }],
             include: ['*.san']
         }));
         const run = spawnSync(process.execPath, [

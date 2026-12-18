@@ -1,19 +1,43 @@
 {
-  "name": "san-content-mapper-workspace",
+  "name": "san-content-mapper",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.2.2",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "build": "tsc -b",
-    "watch": "tsc -b -w",
-    "test": "pnpm build && node --experimental-strip-types --test \"packages/*/tests/*.spec.ts\"",
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "test": "pnpm build && tsc -p tests && node --experimental-strip-types --test \"tests/*.spec.ts\"",
     "demo": "pnpm build && tsc -p playground --noEmit --runExternalCode --pretty false"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./mapper": "./dist/mapper.js",
+    "./stdio": "./dist/stdio.js",
+    "./typescript": "./dist/typescript.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist"],
+  "sideEffects": ["./dist/start.js", "./dist/server.js"],
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "dist/start.js"],
+      "extensions": [".san"],
+      "dynamicConfig": true
+    }
+  },
+  "peerDependencies": {
+    "typescript": ">=7.1.0"
+  },
+  "dependencies": {
+    "alien-signals": "^3.2.1",
+    "htmlparser2": "^10.1.0",
+    "san": "3.15.6",
+    "vscode-jsonrpc": "^8.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "san": "3.15.6",
-    "san-content-mapper": "workspace:*",
     "typescript": "7.1.2"
   }
 }

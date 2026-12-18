@@ -24,7 +24,7 @@ Apply both edits and run `pnpm demo` again for a clean check.
 
 ## Architecture
 
-The pnpm workspace follows the package layout of [Vue Language Tools v4](https://github.com/vuejs/language-tools/pull/6170). The [mapper package](packages/content-mapper) implements the [TypeScript content mapper protocol](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html) for San.
+The [mapper](src/) implements the [TypeScript content mapper protocol](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html) for San.
 
 ```text
 tsc → start.ts → server.ts → stdio.ts → mapper.ts
@@ -38,17 +38,17 @@ tsc → start.ts → server.ts → stdio.ts → mapper.ts
                                virtual TS + UTF-16 spans
 ```
 
-- [Startup](packages/content-mapper/start.ts) enables the Node compile cache. The static [server entry](packages/content-mapper/server.ts) connects the mapper to JSON-RPC over stdio.
-- [Project state](packages/content-mapper/lib/mapper/contentMapper.ts) resolves TypeScript from the host project, keeps up to 16 recently used sources per project, and releases the parser on close.
-- [Source analysis](packages/content-mapper/lib/ir/sanSource.ts) tracks block text with alien-signals. htmlparser2 locates SFC blocks. The TypeScript 7.1 parser finds the default export. Ranges stay relative to their blocks until the final mapping step, so moving a block can reuse its analysis.
-- [Template analysis](packages/content-mapper/lib/template/compileTemplate.ts) calls San 3.15.6's `parseTemplate` and lowers its ANode tree into the template IR. The mapper uses San's development build so production CI retains parser errors. Because ANode lacks source offsets, [a separate index](packages/content-mapper/lib/template/locations.ts) tracks original text and attributes, masking comments without shifting UTF-16 positions.
-- [Code generation](packages/content-mapper/lib/codegen) derives the template context from the component instance's `initData` return type. It emits property reads, component calls, loops and conditionals. The [mapping layer](packages/content-mapper/lib/mappings/resolveCodeOffsets.ts) copies original spans and anchors generated receiver prefixes to the start of the following identifier for diagnostics.
+- [Startup](src/start.ts) enables the Node compile cache. The static [server entry](src/server.ts) connects the mapper to JSON-RPC over stdio.
+- [Project state](src/lib/mapper/contentMapper.ts) resolves TypeScript from the host project, keeps up to 16 recently used sources per project, and releases the parser on close.
+- [Source analysis](src/lib/ir/sanSource.ts) tracks block text with alien-signals. htmlparser2 locates SFC blocks. The TypeScript 7.1 parser finds the default export. Ranges stay relative to their blocks until the final mapping step, so moving a block can reuse its analysis.
+- [Template analysis](src/lib/template/compileTemplate.ts) calls San 3.15.6's `parseTemplate` and lowers its ANode tree into the template IR. The mapper uses San's development build so production CI retains parser errors. Because ANode lacks source offsets, [a separate index](src/lib/template/locations.ts) tracks original text and attributes, masking comments without shifting UTF-16 positions.
+- [Code generation](src/lib/codegen) derives the template context from the component instance's `initData` return type. It emits property reads, component calls, loops and conditionals. The [mapping layer](src/lib/mappings/resolveCodeOffsets.ts) copies original spans and anchors generated receiver prefixes to the start of the following identifier for diagnostics.
 
 ## Development
 
-`pnpm build` uses strict TypeScript project references and emits JavaScript, declarations and source maps beside the sources. Generated files are ignored by Git. Use `pnpm watch` to rebuild during edits. The [playground](playground/tsconfig.json) resolves the package through a local workspace link.
+`pnpm build` compiles `src/` into `dist/`, including declarations and source maps. Use `pnpm watch` to rebuild during edits. `pnpm test` builds the mapper, type-checks the tests and runs them with Node.js.
 
-The main entry exports the intermediate representation and transformation utilities. The `/mapper` entry exposes `createContentMapper()` for independent hosts. Pass `createPipeline` to customize parsing or `codegen` to append generated fragments. See the [project tests](packages/content-mapper/tests/project.spec.ts) for examples. The `/stdio` and `/typescript` entries expose the transport and TypeScript loader separately.
+The main entry exports the intermediate representation and transformation utilities. The `/mapper` entry exposes `createContentMapper()` for independent hosts. Pass `createPipeline` to customize parsing or `codegen` to append generated fragments. See the [project tests](tests/project.spec.ts) for examples. The `/stdio` and `/typescript` entries expose the transport and TypeScript loader separately.
 
 ## Scope
 

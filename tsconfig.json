@@ -1,6 +1,21 @@
 {
-  "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "erasableSyntaxOnly": true },
-  "references": [{ "path": "./packages/content-mapper" }],
-  "include": ["packages/*/tests/**/*.ts"]
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node20",
+    "lib": ["ES2023", "ESNext.Disposable"],
+    "types": ["node"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "sourceMap": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmitOnError": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.ts"]
 }
