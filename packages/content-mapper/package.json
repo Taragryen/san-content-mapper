@@ -1,0 +1,50 @@
+{
+  "name": "san-content-mapper",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./mapper": "./mapper.js",
+    "./stdio": "./stdio.js",
+    "./typescript": "./typescript.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "*.js",
+    "*.d.ts",
+    "lib/**/*.js",
+    "lib/**/*.d.ts"
+  ],
+  "sideEffects": [
+    "./start.js",
+    "./server.js"
+  ],
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "start.js"
+      ],
+      "extensions": [
+        ".san"
+      ],
+      "dynamicConfig": true
+    }
+  },
+  "peerDependencies": {
+    "typescript": ">=7.1.0"
+  },
+  "dependencies": {
+    "alien-signals": "^3.2.1",
+    "htmlparser2": "^10.1.0",
+    "vscode-jsonrpc": "^8.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "7.1.2"
+  }
+}

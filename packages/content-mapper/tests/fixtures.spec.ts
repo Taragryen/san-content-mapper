@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
-const sample = readFileSync('playground/App.san', 'utf8');
+const sample = readFileSync(new URL('./fixtures/fields.san', import.meta.url), 'utf8');
 const valid = sample.replace('agee', 'age').replace('item.foo', 'item.title');
 
-function check(source, errors = []) {
+function check(source: string, errors: string[] = []) {
     const dir = mkdtempSync('.fixture-');
     try {
         writeFileSync(dir + '/Example.san', source);
-        writeFileSync(dir + '/tsconfig.json', readFileSync('playground/tsconfig.json'));
+        writeFileSync(dir + '/tsconfig.json', JSON.stringify({
+            compilerOptions: { strict: true, noEmit: true, skipLibCheck: true },
+            contentMappers: [{ package: 'san-content-mapper' }],
+            include: ['*.san']
+        }));
         const run = spawnSync(process.execPath, [
             'node_modules/typescript/bin/tsc', '-p', dir, '--runExternalCode',
             '--noEmit', '--pretty', 'false', '--locale', 'en'
@@ -20,7 +24,7 @@ function check(source, errors = []) {
         assert.equal(run.status, errors.length ? 2 : 0, output);
         const lines = output.trim().split(/\r?\n/).filter(Boolean);
         assert.equal(lines.length, errors.length, output);
-        errors.forEach((expected, i) => assert.ok(lines[i].includes(expected), output));
+        errors.forEach((expected, i) => assert.ok(lines[i]?.includes(expected), output));
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -44,4 +48,13 @@ test('preserves script diagnostics', () => {
 test('nested loops respect inner and outer scopes', () => {
     check(valid.replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
         .replace('{{ item.title }}', '<b s-for="child in item.children">{{ child.value }} {{ item.title }}</b>'));
+});
+
+test('loop binding may shadow the outer binding used by its iterable', () => {
+    check(valid.replace("title: 'Hello'", "title: 'Hello', children: [{ value: 1 }]")
+        .replace('{{ item.title }}', '<b s-for="item in item.children">{{ item.value }}</b>'));
+});
+
+test('a comment that resembles an export does not break the script', () => {
+    check(valid.replace('export default', '// export default defineComponent({})\nexport default'));
 });

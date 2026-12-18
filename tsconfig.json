@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "erasableSyntaxOnly": true },
+  "references": [{ "path": "./packages/content-mapper" }],
+  "include": ["packages/*/tests/**/*.ts"]
+}
