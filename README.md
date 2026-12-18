@@ -2,7 +2,26 @@
 
 An experimental TypeScript 7.1 content mapper for [San](https://github.com/baidu/san) single-file components. Independent proof of concept, unaffiliated with Baidu.
 
-## Try it
+## Install the beta
+
+In a San project using Node.js 22.13 or newer, install the mapper and TypeScript.
+
+```sh
+pnpm add -D san-content-mapper@beta typescript@7.1.2
+```
+
+Add `contentMappers` at the top level of `tsconfig.json`. Make sure your existing `include` patterns cover your `.san` files.
+
+```json
+{
+  "contentMappers": [{ "package": "san-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.san"]
+}
+```
+
+Run `pnpm exec tsc --noEmit --runExternalCode` to check the project. This flag lets TypeScript run the configured mapper, so use it only with projects and packages you trust.
+
+## Run the repository demo
 
 Use Node.js 22.13+ and pnpm 11.2.2. Review the mapper before running it. The demo enables TypeScript's `--runExternalCode` flag to launch the local JSON-RPC server.
 
@@ -62,3 +81,7 @@ The main entry exports the intermediate representation and transformation utilit
 - For `{{ user.name | upper }}`, only the input expression is checked. Filter signatures, event handlers, writes, component props and object or array literals are outside this PoC. Unsupported expressions may be skipped.
 - San syntax errors produce `san1003`. If a precise location is unavailable, the diagnostic covers the template block. The mapper targets the pinned San parser version and default delimiters.
 - Tested with the CLI and JSON-RPC. Editor behavior has not been verified. This package does not compile San components for runtime use.
+
+## License
+
+[MIT](LICENSE) © 2026 Targaryen

@@ -1,7 +1,15 @@
 {
   "name": "san-content-mapper",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0-beta.0",
+  "license": "MIT",
+  "description": "TypeScript content mapper for type-checking San single-file components",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Taragryen/san-content-mapper.git"
+  },
+  "publishConfig": {
+    "tag": "beta"
+  },
   "type": "module",
   "packageManager": "pnpm@11.2.2",
   "engines": {
