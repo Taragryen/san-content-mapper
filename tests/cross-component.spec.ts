@@ -1,55 +1,14 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createContentMapper } from 'san-content-mapper/mapper';
 import { expect, onTestFinished, test } from 'vitest';
+import { createProject, sfc } from './tsc.js';
 
-function sfc(template: string, script: string) {
-    return `<template>\n${template}\n</template>\n<script lang="ts">\n${script}\n</script>`.replaceAll(
-        '\n',
-        '\r\n'
-    );
-}
-
-// Keep the same project and rewrite only the files changed by each step.
 function project() {
-    const dir = mkdtempSync('.fixture-');
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    writeFileSync(
-        dir + '/tsconfig.json',
-        JSON.stringify({
-            compilerOptions: {
-                strict: true,
-                noEmit: true,
-                skipLibCheck: true,
-                paths: { '@child': ['./Child.san'] }
-            },
-            contentMappers: [{ package: '..' }],
-            include: ['*.san']
-        })
-    );
-    return (files: Record<string, string>, errors: string[] = []) => {
-        for (const [file, source] of Object.entries(files)) writeFileSync(dir + '/' + file, source);
-        const run = spawnSync(
-            process.execPath,
-            [
-                'node_modules/typescript/bin/tsc',
-                '-p',
-                dir,
-                '--runExternalCode',
-                '--pretty',
-                'false',
-                '--locale',
-                'en'
-            ],
-            { encoding: 'utf8', timeout: 15000 }
-        );
-        if (run.error) throw run.error;
-        const output = run.stdout + run.stderr;
-        const lines = output.split(/\r?\n/).filter(line => line && !/^\s/.test(line));
-        expect(lines, output).toEqual(errors.map(error => expect.stringContaining(error)));
-        expect(run.status, output).toBe(errors.length ? 2 : 0);
-    };
+    return createProject({
+        noEmit: true,
+        skipLibCheck: true,
+        paths: { '@child': ['./Child.san'] }
+    }).check;
 }
 
 const factory = "import { defineComponent, DataTypes } from 'san';";

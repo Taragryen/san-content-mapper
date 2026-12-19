@@ -96,7 +96,15 @@ Import the child in the parent script and register it in `components`, for examp
 - **Custom events** use direct `this.fire('pick', value)` calls in instance methods. Supported payloads include module-visible explicit type arguments, method parameters, primitive literals, simple object literals and top-level `this.data.get('key')` reads. Repeated emissions contribute a union. A bare handler receives the payload and explicit calls can use `$event`. Unknown payloads stay unconstrained while the handler and other arguments are checked. Unregistered tags keep DOM event typing.
 - **Slots** supply scoped data to the matching default or statically named content and to fallback children. For example, a child with `<slot name="header" var-item-id="user.id"/>` supplies `itemId` inside the parent's `<span slot="header">{{ itemId }}</span>`. Slot variables override `s-bind` fields and shadow outer names only inside the slot. A nested loop can shadow them again.
 
-The [cross-component tests](tests/cross-component.spec.ts) rerun the CLI in the same project after editing just the child. Watch mode has not been verified. See [review notes](REVIEW.md) for dynamic contracts and scope limitations.
+See the [cross-component tests](tests/cross-component.spec.ts) for examples and the [review notes](REVIEW.md) for dynamic contracts and scope limitations.
+
+### Watch mode and declarations
+
+Run `pnpm exec tsc --noEmit --watch --runExternalCode` to keep checking a project. The [incremental tests](tests/incremental.spec.ts) verify that fixing an incomplete interpolation clears the syntax error and that changing only a child updates prop, event and slot diagnostics in its parent. They also check source positions across separate `--incremental` builds.
+
+To emit types, enable `declaration` and `emitDeclarationOnly`, disable `noEmit`, set `outDir` to a separate directory and run `pnpm exec tsc --runExternalCode`. TypeScript 7.1.2 emits `Child.d.san.ts` for `Child.san`. Keep the declaration filename and enable `allowArbitraryExtensions` in the consuming project. With San's types available, `import Child from './Child.san'` resolves to the adjacent declaration even without the original component.
+
+A plain TypeScript consumer can use the constructor and instance types without loading the mapper. To check a parent template against that declaration, configure the mapper in the parent project. The declarations provide types only. Runtime loading still requires a San build step.
 
 ## License
 

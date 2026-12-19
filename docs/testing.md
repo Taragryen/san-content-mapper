@@ -14,6 +14,14 @@ pnpm test:coverage
 - 运行单个测试文件可用 `pnpm test:run tests/codegen.spec.ts`。确认生成 TS 的变化符合预期后，可用 `pnpm test:run tests/codegen.spec.ts -u` 更新内联快照，再检查差异。
 - [CI](../.github/workflows/check.yml) 的两轮测试都使用真实 TypeScript 7.1.2 和 San 3.15.6。生产环境也要断言错误的 San 指令产生 `san1003`。
 
+## M6 增量更新与声明
+
+运行 `pnpm test:run tests/incremental.spec.ts` 可单独复测 [5 项用例](../tests/incremental.spec.ts)。测试使用真实的 TypeScript 7.1.2，临时工程和[跨组件用例](../tests/cross-component.spec.ts)共用[编译辅助函数](../tests/tsc.ts)。
+
+- 两项 `tsc --watch` 测试按每轮编译结束的提示推进编辑，逐轮断言诊断数量、代码和坐标。第一项从字段拼错改到未完成的 `{{ user. }}`，恢复后验证新位置的字段错误，最后修正。第二项只改子组件，父模板的属性、事件、插槽诊断依次为 0、3、0 条。运行环境需要允许文件监听，单个 watch 进程的超时为 30 秒。
+- 一项 `incremental` 测试在同一目录分三次启动编译器，确认生成了 `.tsbuildinfo`。只在插值前加入注释、中文和 emoji 时，字段诊断从第 9 列移到第 37 列，修正后消失。
+- 两项声明测试只把 `*.d.san.ts` 复制到独立目录，开启 `allowArbitraryExtensions` 并检查声明本身。San 工程检查父模板的三类约束。纯 TypeScript 工程不配置映射器，也不传 `--runExternalCode`，验证默认导出的数据字段和具名类的方法参数。各工程共用仓库安装的依赖。
+
 ## M4 合入后的验收
 
 在 Node 24.21.0、pnpm 11.2.2 下使用冻结锁文件离线安装。默认检查、生产环境复测和 V8 覆盖率运行均通过 7 个文件的 63 项测试。
