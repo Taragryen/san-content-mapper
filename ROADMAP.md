@@ -4,7 +4,7 @@
 
 **M0 已达到验收标准。** 开发机与 CI 共用 `pnpm check`。
 
-**M6 已验证增量更新与声明（13、14）。** [5 项回归测试](tests/incremental.spec.ts)覆盖常驻 watch 下的模板语法恢复与子组件更新、跨进程增量检查的坐标变化，以及 San 和纯 TypeScript 项目对声明的使用。在干净副本中，默认和生产环境各通过 82 项测试。Demo 两处诊断符合预期，修正后通过。用法见 [README](README.md#watch-mode-and-declarations)。
+**M6 已验证增量更新与声明（13、14）。** [5 项回归测试](tests/incremental.spec.ts)覆盖常驻 watch 下的模板语法恢复与子组件更新、跨进程增量检查的坐标变化，以及 San 和纯 TypeScript 项目对声明的使用。在干净副本中，默认和生产环境各通过 82 项测试。Demo 两处诊断符合预期，修正后通过。用法见 [监听模式与声明生成](docs/type-checking.md#watch-mode-and-declarations)。
 
 **M5 已完成跨组件检查（11、12）。** 新增 [14 项回归测试](tests/cross-component.spec.ts)，覆盖父模板中的 Props 诊断、自定义事件载荷、默认和具名插槽、`var-*` 作用域。默认和生产环境各通过 77 项测试。只改子组件并重新运行 `tsc` 时，已验证父模板能从通过变为报错，再恢复通过。动态注册和复杂绑定等限制见 [REVIEW.md](REVIEW.md)。
 
@@ -26,7 +26,7 @@
 | M7 · 兼容性与性能   | 待实现 | 建立真实项目回归集和性能基准                   | 能复现版本兼容性、误报漏报和性能差异                                                    |
 | M8 · 发布与上游贡献 | 待实现 | 提供可安装的预览包，准备向 San 社区贡献        | 独立项目安装验证通过，贡献材料、支持范围和限制清晰                                      |
 
-工程基线为 [9c5b845](https://github.com/Taragryen/san-content-mapper/commit/9c5b845)。[GitHub Actions 验收记录](https://github.com/Taragryen/san-content-mapper/actions/runs/50321573475)显示，Node.js 22.13.0 和 24 均通过锁定依赖安装和 `pnpm check`。两个版本在默认环境和 `NODE_ENV=production` 下均通过 20 项测试，Oxlint 均为零警告、零错误。当前支持范围见 [README](README.md#scope)。
+工程基线为 [9c5b845](https://github.com/Taragryen/san-content-mapper/commit/9c5b845)。[GitHub Actions 验收记录](https://github.com/Taragryen/san-content-mapper/actions/runs/50321573475)显示，Node.js 22.13.0 和 24 均通过锁定依赖安装和 `pnpm check`。两个版本在默认环境和 `NODE_ENV=production` 下均通过 20 项测试，Oxlint 均为零警告、零错误。当前支持范围见 [类型检查说明](docs/type-checking.md)。
 
 ## 实施计划
 
@@ -45,7 +45,7 @@ P0 优先解决检查结果不可信的问题。P1 覆盖常用业务场景。P2
 | E05  | 构建与包入口      | 干净构建通过，测试覆盖主入口、`/mapper` 和 `dist/start.js`                                                                           | 验证删除源码后无残留产物，在独立项目检查打包内容、全部导出、类型解析和服务启动  |
 | E06  | 测试与覆盖率      | Vitest 覆盖真实编译、协议、增量更新、虚拟 TS 快照和映射，支持按文件查看覆盖率                                                        | 补充 M4 组件类型的进程内用例                                                    |
 | E07  | 统一检查命令与 CI | 主分支推送已通过两个 Node 版本的检查和生产环境复测。工作流也配置了 PR 触发和只读权限                                                 | 零用例时让检查失败，归档失败报告，自动断言 Demo 退出码、诊断码和坐标            |
-| E08  | 协作与维护        | README 已说明开发命令                                                                                                                | 补充 `CONTRIBUTING.md` 和 PR 模板，说明调试、样例、预期诊断和依赖升级兼容性验证 |
+| E08  | 协作与维护        | [开发指南](docs/development.md)已说明开发命令                                                                                        | 补充 `CONTRIBUTING.md` 和 PR 模板，说明调试、样例、预期诊断和依赖升级兼容性验证 |
 
 **命令约定**
 
