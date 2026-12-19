@@ -12,6 +12,13 @@ import type { ScriptIR } from '../types.js';
 
 type AST = TypeScript['ast'];
 
+export function readDelimiters(ts: AST, value: Expression) {
+    if (!ts.isArrayLiteralExpression(value) || value.elements.length !== 2) return;
+    const [open, close] = value.elements;
+    if (open && close && ts.isStringLiteral(open) && ts.isStringLiteral(close))
+        return [open.text, close.text] as [string, string];
+}
+
 export function componentOptions(
     ts: AST,
     node: CallExpression | ClassDeclaration | ObjectLiteralExpression,
@@ -65,6 +72,7 @@ export function componentOptions(
         }
         if (!ts.isPropertyAssignment(member) && !ts.isPropertyDeclaration(member)) continue;
         const value = member.initializer;
+        if (value && key(member.name) === 'delimiters') result.delimiters = readDelimiters(ts, value);
         if (result.jsOptions && value && ts.isFunctionExpression(value))
             collectEvents(ts, value, key(member.name), events);
         if (!value || !ts.isObjectLiteralExpression(value)) continue;

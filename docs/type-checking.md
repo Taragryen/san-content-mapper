@@ -25,10 +25,35 @@ The mapper infers `item.title` as a string. An empty array uses the correspondin
 
 For these object exports the mapper checks templates and script syntax by default. Set `checkJs` to `true` to report semantic errors in the copied script too, including unresolved imports. The script is projected into virtual TypeScript, so strict settings can flag untyped parameters. Native JavaScript and JSDoc inference are not implemented. Factory calls and classes retain their existing TypeScript checks.
 
+## San Composition API
+
+The mapper recognizes named, aliased and namespace imports from `san-composition`. The [composition tests](../tests/composition.spec.ts) use version 1.3.1.
+
+```html
+<template><button on-click="save(count)">{{ twice }}</button></template>
+<script lang="ts">
+  import san from 'san';
+  import { defineComponent, data, computed, method } from 'san-composition';
+
+  export default defineComponent(() => {
+    const count = data<number>('count', 1);
+    computed('twice', () => count.get() * 2);
+    method('save', (value: number) => count.set(value));
+  }, san);
+</script>
+```
+
+- Direct calls and variable initializers in the creator supply template fields. For `data` and `computed`, the mapper uses an explicit type argument when present, otherwise the initial value or callback result. Use `data<T>` when other callbacks rely on the type of `.get()`.
+- `method`, `filters` and `components` accept a literal name and value or an inline object. The first generic of `defineComponent<Props>` supplies public props. Local registrations stay private to the template.
+- Registration inference requires an inline synchronous block without a return statement or return annotation. Dynamic names, nested registrations, separate setup functions and events emitted via the creator context have no inferred contract.
+
 ## Template expressions
 
 - Checks text and attribute interpolations, dynamic keys, component method arguments, unary, binary and ternary expressions, nested array and object literals, shorthand properties and spreads.
 - Supports `s-if`, `s-elif`, `s-else-if`, `s-else` and array loops such as `s-for="item, i in list trackby item.id"`. A missing or null array produces no iterations. The index defaults to `$index` and has type `number`. Expressions in `s-show`, `s-html` and `s-bind` use the surrounding loop and branch scope.
+- In `s-ref="row-{{ row.id }}"` the mapper checks `row.id` in the current scope. A fixed name such as `s-ref="list"` is literal. The mapper does not resolve script calls to `this.ref()` against template names.
+- In `s-is="tag"` the mapper checks the expression `tag`. A literal target such as `<div s-is="'x-card'"/>` selects the registered child's props, events and slots. A runtime selection has no inferred child contract.
+- Set `delimiters: ['[[', ']]']` on the component or inside `templateOptions({ ... })` to use `[[ user.name ]]` in text, attributes and refs. Both delimiters must be non-empty string literals. Dynamic options fall back to `{{ }}`. Directive expressions such as `s-if="user"` and two-way bindings such as `{=user.name=}` keep their usual syntax. See the [directive tests](../tests/directives.spec.ts).
 - Checks native event handlers and arguments after San modifiers such as `stop:prevent:`. A bare handler receives the event implicitly and may ignore it. `handler()` passes zero arguments. Explicit calls can use `$event`. Event types use the project's DOM library and `HTMLElementEventMap`, with `Event` as the fallback.
 - Checks whether two-way targets such as `{=user.name=}` are writable. The mapper does not infer the value supplied by an input.
 - Checks filter input types, arguments and chain results for statically named entries in a local `filters` object literal. In `{{ name || fallback | size | format(user.id) }}`, the return type of `size` supplies the first argument of `format`. A chain mismatch points to the receiving filter. Annotate inline parameters or use a separately typed function to avoid San’s contextual `any`. For unknown filters the mapper checks available expressions, records the skipped name and leaves the output unconstrained.
@@ -36,7 +61,7 @@ For these object exports the mapper checks templates and script syntax by defaul
 ## Diagnostics and limitations
 
 - When a condition or iterable cannot be converted, the mapper keeps checking the branches or loop body. A failed guard cannot narrow types, and aliases of a failed loop use `any`. Codegen plugins can inspect `ir.skipped` for unchecked ranges and reasons. Direct callers can pass a `TemplateSkip[]` to `compileTemplate(source, skipped)`. Add `ir.offsets.template` to each half-open UTF-16 range to obtain file offsets. Skips do not produce compiler errors.
-- San syntax errors produce `san1003`. If a precise location is unavailable, the diagnostic covers the template block. The mapper targets the pinned San parser version and default delimiters.
+- San syntax errors produce `san1003`. If a precise location is unavailable, the diagnostic covers the template block. The mapper targets the pinned San parser version.
 - Tested with the CLI and JSON-RPC. Editor behavior has not been verified. This package does not compile San components for runtime use.
 
 ## Registered children

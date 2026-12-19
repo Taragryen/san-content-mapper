@@ -10,7 +10,17 @@ export type EventPayload =
     | { data: string }
     | { fields: [string, EventPayload][] };
 
+export interface CompositionRegistration extends Range {
+    kind: 'data' | 'computed' | 'method' | 'filters' | 'components';
+    name?: string;
+    proxy: boolean;
+    insert: number;
+    declaration: boolean;
+}
+
 export interface ScriptIR {
+    /** Inline san-composition callback and the values registered in its scope. */
+    composition?: Range & { bodyEnd: number; registrations: CompositionRegistration[] };
     /** Existing local export. Its script stays intact in beforeExport. */
     name?: string;
     /** JavaScript options exported directly or passed to the san-store connector. */
@@ -20,6 +30,7 @@ export interface ScriptIR {
     /** Single explicit data type argument, with the opening parenthesis of the call. */
     factory?: Range & { open: number };
     dataTypes?: string;
+    delimiters?: [string, string];
     components?: true | string[];
     events?: { name: string; type: EventPayload }[];
     /** Where to attach the type-only contract to the selected constructor. */

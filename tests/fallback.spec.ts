@@ -16,7 +16,7 @@ export default defineComponent({
 </script>`;
 
 test('skips identify exact template ranges in source order including repeated expressions', () => {
-    const source = `<!-- 👋 {{ ![user] }} -->中文\r\n<div s-if="{{ ![user] }}" s-is="tag" on-click="stop:go(![user])">
+    const source = `<!-- 👋 {{ ![user] }} -->中文\r\n<div s-if="{{ ![user] }}" s-is="![user]" on-click="stop:go(![user])">
 <input title="{{ ![user] }}" value="{= ![user] =}">
 <i s-for="row in rows trackby row[![user] ? 0 : 1]">{{ row.name | fmt(user) }}</i>
 {{ ![user] }} {{ user.name || 'ok' }}
@@ -25,7 +25,7 @@ test('skips identify exact template ranges in source order including repeated ex
     compileTemplate(source, skipped);
     const expected = [
         ['condition', '![user]'],
-        ['directive', 'tag', 's-is'],
+        ['directive', '![user]', 's-is'],
         ['event', 'go(![user])', 'on-click'],
         ['interpolation', '![user]'],
         ['binding', '![user]'],

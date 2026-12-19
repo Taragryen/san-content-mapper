@@ -1,5 +1,4 @@
 import type {
-    BindingName,
     CallExpression,
     ClassDeclaration,
     Expression,
@@ -8,69 +7,12 @@ import type {
 } from 'typescript/ast';
 import type { TypeScript } from '../typescript/loadTypeScript.js';
 import type { ScriptIR } from '../types.js';
+import { sanImports } from './bindings.js';
+import { compositionOptions } from './composition.js';
 import { componentOptions } from './options.js';
 
 type AST = TypeScript['ast'];
 type Component = CallExpression | ClassDeclaration | ObjectLiteralExpression;
-
-// Keep the original ambient defineComponent shorthand unless a local binding shadows it.
-function sanImports(ts: AST, file: SourceFile) {
-    const bindings = new Map([['defineComponent', 'defineComponent']]);
-    function shadow(name: BindingName) {
-        if (ts.isIdentifier(name)) {
-            bindings.delete(name.text);
-            return;
-        }
-        for (const item of name.elements) {
-            if (!ts.isBindingElement(item)) continue;
-            if (item.name) shadow(item.name);
-            else if (item.propertyName && ts.isIdentifier(item.propertyName)) shadow(item.propertyName);
-        }
-    }
-    for (const node of file.statements) {
-        if (ts.isImportDeclaration(node)) {
-            const clause = node.importClause;
-            if (!clause) continue;
-            const moduleName =
-                ts.isStringLiteral(node.moduleSpecifier) && clause.phaseModifier !== ts.SyntaxKind.TypeKeyword
-                    ? node.moduleSpecifier.text
-                    : undefined;
-            const san = moduleName === 'san';
-            if (clause.name) bindings.set(clause.name.text, san ? '*' : '');
-            const names = clause.namedBindings;
-            if (names && ts.isNamespaceImport(names)) bindings.set(names.name.text, san ? '*' : '');
-            else if (names) {
-                for (const item of names.elements) {
-                    const name = (item.propertyName ?? item.name).text;
-                    const store = moduleName === 'san-store' && name === 'connect';
-                    const binding = san ? (name === 'default' ? '*' : name) : store ? 'store.connect' : '';
-                    bindings.set(item.name.text, item.isTypeOnly ? '' : binding);
-                }
-            }
-        } else if (ts.isVariableStatement(node)) {
-            for (const decl of node.declarationList.declarations) {
-                shadow(decl.name);
-            }
-        } else if (
-            (ts.isFunctionDeclaration(node) ||
-                ts.isClassDeclaration(node) ||
-                ts.isImportEqualsDeclaration(node) ||
-                ts.isEnumDeclaration(node)) &&
-            node.name
-        ) {
-            bindings.delete(node.name.text);
-        }
-    }
-    return (expr: Expression) => {
-        if (ts.isIdentifier(expr)) return bindings.get(expr.text);
-        if (
-            ts.isPropertyAccessExpression(expr) &&
-            ts.isIdentifier(expr.expression) &&
-            bindings.get(expr.expression.text) === '*'
-        )
-            return expr.name.text;
-    };
-}
 
 export function getScriptRanges(ts: AST, file: SourceFile, lang?: string): ScriptIR | undefined {
     const javascript = !lang || lang === 'js' || lang === 'javascript';
@@ -80,7 +22,15 @@ export function getScriptRanges(ts: AST, file: SourceFile, lang?: string): Scrip
     let primary: string | undefined;
     let direct: { start: number; component: Component } | undefined;
     const isFactory = (expr: Expression): expr is CallExpression =>
-        ts.isCallExpression(expr) && imported(expr.expression) === 'defineComponent';
+        ts.isCallExpression(expr) &&
+        (imported(expr.expression) === 'defineComponent' ||
+            imported(expr.expression) === 'composition.defineComponent');
+
+    function analyze(node: Component) {
+        return ts.isCallExpression(node) && imported(node.expression) === 'composition.defineComponent'
+            ? compositionOptions(ts, node, imported)
+            : componentOptions(ts, node, imported);
+    }
 
     function isOptions(expr: Expression): expr is ObjectLiteralExpression | CallExpression {
         if (!javascript) return false;
@@ -149,7 +99,7 @@ export function getScriptRanges(ts: AST, file: SourceFile, lang?: string): Scrip
             ? node.modifiers!.find(ts.isDefaultKeyword)!.end
             : node.getStart(file);
         return {
-            ...componentOptions(ts, node, imported),
+            ...analyze(node),
             beforeExport: { start: 0, end: direct.start },
             expressionAndRest: { start, end: file.text.length }
         };
@@ -160,7 +110,7 @@ export function getScriptRanges(ts: AST, file: SourceFile, lang?: string): Scrip
     const name = names[0];
     if (names.length !== 1 || !name || !locals.has(name)) return;
     return {
-        ...componentOptions(ts, locals.get(name)!, imported),
+        ...analyze(locals.get(name)!),
         name,
         beforeExport: { start: 0, end: file.text.length },
         expressionAndRest: { start: file.text.length, end: file.text.length }

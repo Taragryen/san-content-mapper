@@ -27,12 +27,16 @@ export function compileTemplate(
     source: string,
     skipped?: TemplateSkip[],
     filterNames?: Map<number, string>,
-    components?: true | string[]
+    components?: true | string[],
+    delimiters: [string, string] = ['{{', '}}']
 ): TemplateNode[] {
+    const [open, close] = delimiters;
+    if (!open || !close)
+        throw new TemplateError('Expected non-empty San delimiters.', { start: 0, end: source.length });
     const { masked, root, elements } = indexTemplate(source);
     let tree: san.ANode;
     try {
-        tree = parseTemplate(source, { trimWhitespace: 'blank' });
+        tree = parseTemplate(source, { trimWhitespace: 'blank', delimiters });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const value = elements
@@ -130,19 +134,30 @@ export function compileTemplate(
         }
     }
 
-    function reads(expr: san.Expr, range: Range, output: TemplateNode[]) {
+    // Mirror San's parseText, including overlapping closers in e.g. [[rows[i]]].
+    function interpolations(range: Range) {
+        const text = masked.slice(range.start, range.end);
+        const ranges: Range[] = [];
+        let cursor = 0;
+        while (cursor < text.length) {
+            const start = text.indexOf(open, cursor);
+            let end = text.indexOf(close, cursor);
+            if (start < 0 || end < start) break;
+            while (text.startsWith(close, end + 1)) end++;
+            const inner = start + open.length;
+            if (text.slice(inner, end).trim())
+                ranges.push({ start: range.start + inner, end: range.start + end });
+            cursor = end + close.length;
+        }
+        return ranges;
+    }
+
+    function reads(expr: san.Expr, ranges: Range[], output: TemplateNode[]) {
         const segments =
             expr.type === ExprType.TEXT
                 ? (expr as san.TextExpr).segs.filter(seg => seg.type === ExprType.INTERP)
                 : [expr];
-        const value = masked.slice(range.start, range.end);
-        let i = 0;
-        for (const match of value.matchAll(/{{([\s\S]*?)}}(?!})/dg)) {
-            const pair = match.indices?.[1];
-            if (!pair || !match[1]?.trim()) continue;
-            const inner = { start: range.start + pair[0], end: range.start + pair[1] };
-            interpolation(segments[i++], inner, output);
-        }
+        for (const [i, inner] of ranges.entries()) interpolation(segments[i], inner, output);
     }
 
     function condition(node: san.AElement, loc: ElementLocation) {
@@ -167,7 +182,9 @@ export function compileTemplate(
             if (/^(?:s|san)-/.test(name)) {
                 const key = name.slice(name.indexOf('-') + 1);
                 if (key === 'bind' && node.tagName === 'slot') continue;
-                if (key === 'show' || key === 'html' || key === 'bind') {
+                if (key === 'ref' && node.directives.ref) {
+                    reads(node.directives.ref.value, interpolations(range), output);
+                } else if (key === 'show' || key === 'html' || key === 'bind' || key === 'is') {
                     const path = locate(
                         unwrap(source, range),
                         node.directives[key]?.value,
@@ -180,7 +197,7 @@ export function compileTemplate(
                 }
             } else if (
                 (name.startsWith('var-') && node.tagName !== 'slot') ||
-                (name.startsWith('attr-') && source.slice(range.start, range.end).includes('{{'))
+                (name.startsWith('attr-') && source.slice(range.start, range.end).includes(open))
             ) {
                 skip(range, 'directive', name);
             }
@@ -225,10 +242,18 @@ export function compileTemplate(
                 if (path) output.push({ kind: 'binding', path });
                 entry.binding = true;
                 entry.expression = path;
-            } else if (checked && !source.slice(range.start, range.end).includes('{{')) {
+                continue;
+            }
+            const ranges = interpolations(range);
+            const inner = ranges[0];
+            if (checked && !inner) {
                 entry.literal = prop.noValue ? true : (prop.expr as san.StringLiteral).value;
-            } else if (checked && /^{{(?:(?!}})[\s\S])*}}$/.test(source.slice(range.start, range.end))) {
-                const inner = unwrap(source, range);
+            } else if (
+                checked &&
+                inner &&
+                inner.start === range.start + open.length &&
+                inner.end === range.end - close.length
+            ) {
                 const parts: TemplateNode[] = [];
                 interpolation(prop.expr, inner, parts, true);
                 const first = parts[0];
@@ -236,7 +261,7 @@ export function compileTemplate(
                 else if (first?.kind === 'read') entry.expression = first.path;
             } else {
                 if (checked) entry.mixed = true;
-                reads(prop.expr, range, output);
+                reads(prop.expr, ranges, output);
             }
         }
     }
@@ -245,7 +270,7 @@ export function compileTemplate(
         const range = loc.attributes.get(key);
         if (!range) return '';
         const name = source.slice(range.start, range.end);
-        if (name.includes('{{') || name.includes('{=')) {
+        if (name.includes(open) || name.includes('{=')) {
             skip(range, 'directive', key);
             return;
         }
@@ -254,15 +279,20 @@ export function compileTemplate(
 
     function body(node: san.AElement, loc: ElementLocation): TemplateNode[] {
         const output: TemplateNode[] = [];
+        const target = node.directives.is?.value;
+        const tag = !target
+            ? node.tagName
+            : target.type === ExprType.STRING
+              ? (target as san.StringLiteral).value || node.tagName
+              : undefined;
         const element =
-            node.tagName &&
+            tag &&
             node.tagName !== 'slot' &&
             loc.start !== undefined &&
-            (components === true || components?.includes(node.tagName)) &&
-            !directive(loc, 'is')
+            (components === true || components?.includes(tag))
                 ? {
                       kind: 'element' as const,
-                      tag: node.tagName,
+                      tag,
                       start: loc.start,
                       props: [] as TemplateProp[],
                       spread: !!directive(loc, 'bind'),
@@ -277,7 +307,7 @@ export function compileTemplate(
                 const range = loc.texts[textIndex++];
                 if (range) {
                     const texts: TemplateNode[] = [];
-                    reads(child.textExpr, range, texts);
+                    reads(child.textExpr, interpolations(range), texts);
                     if (element && texts.length)
                         output.push({ kind: 'projection', name: '', children: texts });
                     else output.push(...texts);

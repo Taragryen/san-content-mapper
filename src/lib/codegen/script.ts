@@ -3,6 +3,7 @@ import type { Code, EventPayload, Range, ScriptIR } from '../types.js';
 export function* generateScript(script: ScriptIR, prefix: string, slots: boolean): Generator<Code> {
     const component = prefix + 'component';
     const factory = script.factory;
+    const setup = script.composition;
     const js = script.jsOptions;
     const contract =
         script.contract?.generic || script.dataTypes || script.events || slots ? script.contract : undefined;
@@ -23,6 +24,12 @@ export function* generateScript(script: ScriptIR, prefix: string, slots: boolean
         }
     }
     function* copyFactory(range: Range): Generator<Code> {
+        if (setup && setup.start >= range.start && setup.end <= range.end) {
+            yield { start: range.start, end: setup.start, source: 'script' };
+            yield prefix + 'creator';
+            yield { start: setup.end, end: range.end, source: 'script' };
+            return;
+        }
         if (js && js.start >= range.start && js.end <= range.end) {
             yield { start: range.start, end: js.start, source: 'script' };
             yield `${prefix}options(`;
@@ -47,6 +54,7 @@ export function* generateScript(script: ScriptIR, prefix: string, slots: boolean
         yield { start: factory.open, end: range.end, source: 'script' };
     }
 
+    if (setup) yield* copySetup(setup, prefix);
     yield* copy(script.beforeExport);
     if (script.name) {
         yield `\ndeclare const ${component}: typeof ${script.name};\n`;
@@ -108,6 +116,53 @@ export function* generateScript(script: ScriptIR, prefix: string, slots: boolean
     }
 }
 
+// Capture each registration once inside the creator, where its local types are in scope.
+// The synthetic result is private to the template and leaves the public data generic intact.
+function* copySetup(setup: NonNullable<ScriptIR['composition']>, prefix: string): Generator<Code> {
+    const { bodyEnd, registrations } = setup;
+    const fields = {
+        data: [] as string[],
+        computed: [] as string[],
+        method: [] as string[],
+        filters: [] as string[],
+        components: [] as string[]
+    };
+    yield `declare function ${prefix}capture<R>(
+    creator: (...args: Parameters<Parameters<typeof import('san-composition').defineComponent>[0]>) => R
+): () => R;
+const ${prefix}creator = ${prefix}capture(`;
+    let cursor = setup.start;
+    for (const [i, item] of registrations.entries()) {
+        const variable = prefix + 'value' + i;
+        yield { start: cursor, end: item.insert, source: 'script' };
+        yield (item.declaration ? '' : 'const ') + variable + ' = (';
+        yield { start: item.start, end: item.end, source: 'script' };
+        yield ')';
+        // Keep contextual parameter types for unannotated callbacks.
+        if (item.kind === 'method' || item.kind === 'filters') {
+            const fn = '(...args: any[]) => any';
+            yield ' satisfies ' + (item.name === undefined ? 'Record<string, ' + fn + '>' : fn);
+        }
+        yield item.declaration ? ', ' : ';\n';
+        yield { start: item.insert, end: item.start, source: 'script' };
+        yield variable;
+        cursor = item.end;
+        const value = !item.proxy
+            ? variable
+            : item.kind === 'computed'
+              ? variable + '.get'
+              : variable + '.get()';
+        fields[item.kind].push(
+            item.name === undefined ? '...' + variable : JSON.stringify(item.name) + ': ' + value
+        );
+    }
+    yield { start: cursor, end: bodyEnd, source: 'script' };
+    yield `\n;return { defaults: {${fields.data.join(', ')}}, methods: {${fields.method.join(', ')}},
+        computed: {${fields.computed.join(', ')}}, filters: {${fields.filters.join(', ')}}, components: {${fields.components.join(', ')}} };\n`;
+    yield { start: bodyEnd, end: setup.end, source: 'script' };
+    yield ');\n';
+}
+
 export function generateContext(script: ScriptIR, p: string) {
     // Prefer explicit data over defaults, and computed results over stored values.
     // Omit overlapping keys before merging so incompatible types never intersect to never.
@@ -120,10 +175,17 @@ export function generateContext(script: ScriptIR, p: string) {
     const defaults = script.jsOptions
         ? `{ [K in keyof D]: D[K] extends never[] ? K extends keyof ${schema} ? (${schema})[K] : any[] : D[K] }`
         : 'D';
-    return `declare const ${p}instance: InstanceType<typeof ${p}component>;
+    const setup = `ReturnType<typeof ${p}creator>`;
+    const extra = script.composition
+        ? ` & ${setup}["methods"] & Pick<${setup}, "computed" | "filters" | "components">`
+        : '';
+    const initial = script.composition
+        ? `${setup}["defaults"]`
+        : `${p}Instance extends { initData(): infer D } ? ${defaults} : {}`;
+    return `declare const ${p}instance: InstanceType<typeof ${p}component>${extra};
 type ${p}Instance = typeof ${p}instance;
 type ${p}Merge<A, B> = A extends unknown ? Omit<A, keyof B> & B : never;
-type ${p}Defaults = ${p}Instance extends { initData(): infer D } ? ${defaults} : {};
+type ${p}Defaults = ${initial};
 type ${p}Data = ${data};
 declare const ${p}filters: ${p}Instance extends { filters: infer F } ? F :
     typeof ${p}component extends { filters: infer F } ? F : {};
