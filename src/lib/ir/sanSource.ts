@@ -22,8 +22,9 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     const template = computed(() => {
         try {
             const skipped: TemplateSkip[] = [];
-            const nodes = pipeline.compileTemplate(templateText(), skipped);
-            return { nodes, skipped };
+            const filterNames = new Map<number, string>();
+            const nodes = pipeline.compileTemplate(templateText(), skipped, filterNames);
+            return { nodes, skipped, filterNames };
         } catch (error) {
             if (error instanceof TemplateError) return error;
             throw error;
@@ -46,7 +47,8 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
                 code: 1002,
                 start: ranges.script.start,
                 length: scriptText().length,
-                messageText: 'Expected export default defineComponent(...).'
+                messageText:
+                    'Expected a default export or one named San component (defineComponent or class extending Component).'
             };
         }
         const compiled = template();
@@ -64,7 +66,10 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
             offsets: { script: ranges.script.start, template: ranges.template.start },
             script: analysis,
             template: compiled.nodes,
-            skipped: compiled.skipped
+            skipped: compiled.skipped.filter(skip => {
+                const name = compiled.filterNames.get(skip.start);
+                return skip.reason !== 'filter' || !name || !analysis.filters?.includes(name);
+            })
         };
     });
     return { ir, update: (text: string) => content(text) };

@@ -33,6 +33,35 @@ export function* generateTemplate(ir: SanIR, prefix: string): Generator<Code> {
                 yield 'void (';
                 yield* expression(node.path, scope);
                 yield ');\n';
+            } else if (node.kind === 'filter') {
+                yield '{\n';
+                for (const [index, step] of node.steps.entries()) {
+                    const result = prefix + 'filtered';
+                    yield index + 1 === node.steps.length ? 'void ' : `const ${result}${index} = `;
+                    if (step.name && ir.script.filters?.includes(read(step.name))) {
+                        yield { prefix: prefix + 'filters.', anchor: step.name.start };
+                        yield { source: 'template', ...step.name };
+                    } else {
+                        // Check each argument independently. A skipped stage has no
+                        // known return type to constrain the next filter's input.
+                        yield '((..._: unknown[]) => null as never)';
+                    }
+                    yield '(';
+                    if (index) {
+                        // A chain mismatch belongs to the receiving filter.
+                        yield step.name
+                            ? { prefix: result + (index - 1), anchor: step.name.start }
+                            : result + (index - 1);
+                    } else if (node.input) yield* expression(node.input, scope);
+                    else yield 'null as never';
+                    for (const arg of step.args) {
+                        yield ', ';
+                        if (arg) yield* expression(arg, scope);
+                        else yield 'null as never';
+                    }
+                    yield ');\n';
+                }
+                yield '}\n';
             } else if (node.kind === 'binding') {
                 // A conditional assignment of never probes writability without
                 // changing the inferred type of subsequent template reads.

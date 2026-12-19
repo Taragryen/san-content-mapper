@@ -1,6 +1,6 @@
 import type san from 'san';
 import { ExprType, parseTemplate } from './sanParser.js';
-import type { Range, TemplateNode, TemplateSkip } from '../types.js';
+import type { Range, TemplateFilter, TemplateNode, TemplateSkip } from '../types.js';
 import { locateExpression, splitExpressions } from './expression.js';
 import { type ElementLocation, indexTemplate } from './locations.js';
 
@@ -23,7 +23,11 @@ function unwrap(source: string, range: Range) {
 }
 
 /** San owns syntax and scoping. The location index supplies missing source ranges. */
-export function compileTemplate(source: string, skipped?: TemplateSkip[]): TemplateNode[] {
+export function compileTemplate(
+    source: string,
+    skipped?: TemplateSkip[],
+    filterNames?: Map<number, string>
+): TemplateNode[] {
     const { masked, root, elements } = indexTemplate(source);
     let tree: san.ANode;
     try {
@@ -80,7 +84,12 @@ export function compileTemplate(source: string, skipped?: TemplateSkip[]): Templ
     function interpolation(segment: san.Expr | undefined, range: Range, output: TemplateNode[]) {
         const [input, ...filters] = splitExpressions(source, range, '|');
         const path = locate(input!, segment, 'interpolation');
-        if (path?.roots.length) output.push({ kind: 'read', path });
+        if (!filters.length) {
+            if (path?.roots.length) output.push({ kind: 'read', path });
+            return;
+        }
+        const steps: TemplateFilter[] = [];
+        output.push({ kind: 'filter', input: path, steps });
 
         // San removes raw/html and can append synthetic style/class filters.
         // Only pair calls that actually occur in this interpolation.
@@ -91,21 +100,26 @@ export function compileTemplate(source: string, skipped?: TemplateSkip[]): Templ
             const match = /^\s*([\w$]+)\s*(?:\(([\s\S]*)\))?\s*$/d.exec(text);
             const call = calls[next];
             const name = call?.name.paths[0] as san.StringLiteral | undefined;
-            if (!match || !call || name?.value !== match[1]) {
+            if (!match || !call || !name || name.value !== match[1]) {
+                steps.push({ args: [] });
                 skip(filter, 'filter');
                 continue;
             }
             next++;
-            // Filter signatures are not yet available on the template context.
             const key = match.indices![1]!;
-            skip({ start: filter.start + key[0], end: filter.start + key[1] }, 'filter');
+            const token = { start: filter.start + key[0], end: filter.start + key[1] };
+            const step: TemplateFilter = { name: token, args: [] };
+            steps.push(step);
+            // Standalone templates have no registry. The source resolves these
+            // omissions against the current script without reparsing the template.
+            filterNames?.set(token.start, name.value);
+            skip(token, 'filter');
             const args = match.indices?.[2];
             if (!args || !match[2]?.trim()) continue;
             const inner = { start: filter.start + args[0], end: filter.start + args[1] };
             for (const [i, arg] of splitExpressions(source, inner, ',').entries()) {
                 if (!source.slice(arg.start, arg.end).trim()) continue;
-                const value = locate(arg, call.args[i], 'filter');
-                if (value?.roots.length) output.push({ kind: 'read', path: value });
+                step.args.push(locate(arg, call.args[i], 'filter'));
             }
         }
     }

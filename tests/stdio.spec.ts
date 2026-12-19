@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
 
 test('stdio negotiates UTF-16, handles project closure and exits on EOF', { timeout: 10000 }, async t => {
@@ -11,7 +11,7 @@ test('stdio negotiates UTF-16, handles project closure and exits on EOF', { time
         new StreamMessageReader(child.stdout),
         new StreamMessageWriter(child.stdin)
     );
-    t.after(() => {
+    t.onTestFinished(() => {
         rpc.dispose();
         if (child.exitCode === null) child.kill();
     });

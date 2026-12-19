@@ -30,15 +30,6 @@
           }
         ]
       }
-    },
-    {
-      "files": ["tests/**/*.ts"],
-      "rules": {
-        "typescript/no-floating-promises": [
-          "error",
-          { "allowForKnownSafeCalls": [{ "from": "package", "package": "@types/node", "name": "test" }] }
-        ]
-      }
     }
   ]
 }

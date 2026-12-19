@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { compileTemplate, type TemplateSkip } from 'san-content-mapper';
 import { createContentMapper } from 'san-content-mapper/mapper';
 
@@ -55,7 +55,7 @@ test('skips move with the cached template and disappear on recovery', t => {
             }
         ]
     });
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     const projectHandle = 'fallback';
     mapper.openProject({
         projectHandle,

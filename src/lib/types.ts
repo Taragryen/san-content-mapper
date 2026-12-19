@@ -5,6 +5,14 @@ export interface Range {
 }
 
 export interface ScriptIR {
+    /** Existing local export. Its script stays intact in beforeExport. */
+    name?: string;
+    /** Explicit generic takes precedence over defaults. */
+    explicitData?: boolean;
+    /** Single explicit data type argument, with the opening parenthesis of the call. */
+    factory?: Range & { open: number };
+    dataTypes?: string;
+    filters?: string[];
     beforeExport: Range;
     expressionAndRest: Range;
 }
@@ -30,7 +38,14 @@ export interface TemplateSkip extends Range {
     attribute?: string;
 }
 
+export interface TemplateFilter {
+    /** Absent for a pipe removed or rewritten by San. */
+    name?: Range;
+    args: (TemplateExpression | undefined)[];
+}
+
 export type TemplateNode =
+    | { kind: 'filter'; input?: TemplateExpression; steps: TemplateFilter[] }
     | { kind: 'read'; path: TemplateExpression }
     | { kind: 'binding'; path: TemplateExpression }
     | { kind: 'event'; name: string; path: TemplateExpression; implicit: boolean }

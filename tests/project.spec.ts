@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { createIRPipeline, type TransformResult } from 'san-content-mapper';
 import { createContentMapper } from 'san-content-mapper/mapper';
 
@@ -49,7 +49,7 @@ test('reuses unchanged blocks while updating absolute offsets', t => {
             };
         }
     });
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     mapper.openProject(params);
     const changed = template.replace(' a ', ' abc ');
     for (const content of [
@@ -66,7 +66,7 @@ test('reuses unchanged blocks while updating absolute offsets', t => {
 
 test('same filename in two projects has independent state and lifetime', t => {
     const mapper = createContentMapper();
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     const config = mapper.openProject(params);
     assert.match(config.configIdentity, /^typescript@7\./);
     assert.ok(config.watchedFiles[0]?.endsWith('package.json'));
@@ -83,7 +83,7 @@ test('same filename in two projects has independent state and lifetime', t => {
 
 test('only the real default export is rewritten', t => {
     const mapper = createContentMapper();
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     mapper.openProject(params);
     const comment = '// export default defineComponent({})\n';
     const content = template + script.replace('export', comment + 'export');
@@ -101,7 +101,7 @@ test('only the real default export is rewritten', t => {
 
 test('s-for maps the actual directive, even after a duplicate attribute value', t => {
     const mapper = createContentMapper();
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     mapper.openProject(params);
     const content = '<template><i title="x in a" s-for="x in a">{{ x.id }}</i></template>' + script;
     const result = mapper.transform({ ...file, content });
@@ -123,7 +123,7 @@ test('codegen extensions receive the IR and can contribute mapped code', t => {
             }
         ]
     });
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     mapper.openProject(params);
     const content = template + script;
     const result = mapper.transform({ ...file, content });
@@ -137,7 +137,7 @@ test('codegen extensions receive the IR and can contribute mapped code', t => {
 
 test('editing an invalid condition recovers without reopening the project', t => {
     const mapper = createContentMapper();
-    t.after(mapper.dispose);
+    t.onTestFinished(mapper.dispose);
     mapper.openProject(params);
     const broken = '<template><b s-if="">{{ a }}</b></template>' + script;
     assert.equal(mapper.transform({ ...file, content: broken }).diagnostics?.[0]?.code, 1003);
