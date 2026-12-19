@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "Node20",
+    "module": "NodeNext",
     "lib": ["ES2023", "ESNext.Disposable"],
     "types": ["node"],
     "rootDir": "src",
