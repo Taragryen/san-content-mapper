@@ -44,7 +44,9 @@ git push origin "refs/tags/$tag"
 
 The tag must match the package version. A version like `0.1.0-beta.2` updates only `beta`. A version like `0.1.0` updates only `latest`. Other prerelease formats fail before publishing. Check the result with `npm view san-content-mapper dist-tags`.
 
-The workflow runs both test passes and sends the tarball to a separate publish job. npm trusts `Taragryen/san-content-mapper` and `publish.yml` through [OIDC](https://docs.npmjs.com/trusted-publishers/). It needs direct publishing permission only. Keep workflow changes and release tag creation restricted to trusted maintainers.
+The workflow runs both test passes and sends the tarball to a separate publish job. Only this job uses the `Release` environment and requests an OIDC token. The [release tag ruleset](https://github.com/Taragryen/san-content-mapper/rules/29984058) reserves creation, updates and deletion of `v*` tags for repository administrators. Review the tagged commit before pushing it.
+
+Keep the GitHub environment restricted to `v*` tags with no branch rules. The [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) must specify `Taragryen/san-content-mapper`, `publish.yml` and the `Release` environment. An additional connection without the environment restriction would allow publishing outside this protection.
 
 ## Using the package from code
 
