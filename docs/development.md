@@ -32,6 +32,20 @@ Run `pnpm check` before submitting a change. It checks formatting with Oxfmt, bu
 - `pnpm bench` measures startup, full checks, watch latency and memory on macOS and Linux. See the [compatibility and benchmark results](compatibility.md).
 - `pnpm test:coverage` reports per-file coverage. See [testing](testing.md) for focused runs and subprocess coverage limits.
 
+## Publish a release
+
+The [publish workflow](../.github/workflows/publish.yml) runs when the repository owner pushes a new version tag. Commit the new `package.json` version on `main` and push that commit first. From the clean release commit, run
+
+```sh
+tag="v$(node -p "require('./package.json').version")"
+git tag "$tag"
+git push origin "refs/tags/$tag"
+```
+
+The tag must match the package version. A version like `0.1.0-beta.2` updates only `beta`. A version like `0.1.0` updates only `latest`. Other prerelease formats fail before publishing. Check the result with `npm view san-content-mapper dist-tags`.
+
+The workflow runs both test passes and sends the tarball to a separate publish job. npm trusts `Taragryen/san-content-mapper` and `publish.yml` through [OIDC](https://docs.npmjs.com/trusted-publishers/). It needs direct publishing permission only. Keep workflow changes and release tag creation restricted to trusted maintainers.
+
 ## Using the package from code
 
 The main entry exports the intermediate representation and transformation utilities. The `/mapper` entry exposes `createContentMapper()` for independent hosts. Pass `createPipeline` to customize parsing or `codegen` to append generated fragments. See the [project tests](../tests/project.spec.ts) for examples. The `/stdio` and `/typescript` entries expose the transport and TypeScript loader separately.
