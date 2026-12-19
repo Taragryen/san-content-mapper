@@ -61,7 +61,7 @@ test('loop aliases stay local to trackby and the body, then resolve against data
 </template>`;
     const { text } = transform(template + script);
     expect(text).toContain('const __san_items = __san_ctx.list;');
-    expect(text).toContain('for (let [i, row] of __san_items.entries()) {');
+    expect(text).toContain('for (let [i, row] of (__san_items ?? []).entries()) {');
     expect(text).toContain(`void (row.id);
 void (__san_instance.label(i) || row.name);
 }

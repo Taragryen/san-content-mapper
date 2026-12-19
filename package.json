@@ -21,6 +21,7 @@
     "format:check": "oxfmt --check .",
     "lint": "oxlint src tests",
     "lint:fix": "pnpm lint --fix",
+    "bench": "pnpm build && node --experimental-strip-types tests/benchmark.ts",
     "build": "tsc",
     "watch": "tsc --watch",
     "typecheck": "pnpm build && tsc -p tests",

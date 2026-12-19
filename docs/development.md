@@ -29,6 +29,7 @@ Run `pnpm check` before submitting a change. It checks formatting with Oxfmt, bu
 - `pnpm lint` runs Oxlint with `oxlint-tsgolint`. Use `pnpm lint:fix` to apply safe fixes. Keep stdout reserved for JSON-RPC.
 - `pnpm build` compiles `src/` into `dist/`, including declarations and source maps. Use `pnpm watch` to rebuild during edits.
 - `pnpm typecheck` builds the mapper and checks the tests. `pnpm test` runs both steps before executing the tests.
+- `pnpm bench` measures startup, full checks, watch latency and memory on macOS and Linux. See the [compatibility and benchmark results](compatibility.md).
 - `pnpm test:coverage` reports per-file coverage. See [testing](testing.md) for focused runs and subprocess coverage limits.
 
 ## Using the package from code

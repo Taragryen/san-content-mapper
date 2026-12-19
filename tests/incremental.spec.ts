@@ -1,60 +1,20 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import { copyFileSync, statSync } from 'node:fs';
-import { createInterface } from 'node:readline';
 import { expect, test } from 'vitest';
 import { createProject, sfc } from './tsc.js';
+import { withWatch } from './watch.js';
 
 type Step = { files: Record<string, string>; errors?: string[] };
 
 async function watch(initial: Step, ...edits: Step[]) {
     const project = createProject();
     project.write(initial.files);
-    // On older Node versions the tsc launcher spawns the native compiler instead
-    // of replacing itself. Stop the whole group before removing the fixture.
-    const child = spawn(process.execPath, [...project.args, '--watch', '--preserveWatchOutput'], {
-        detached: process.platform !== 'win32'
-    });
-    const closed = once(child, 'close');
-    function stop() {
-        if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
-        if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
-        else process.kill(-child.pid, 'SIGTERM');
-    }
-    const timer = setTimeout(stop, 30000);
-    let stderr = '';
-    child.stderr.setEncoding('utf8').on('data', chunk => {
-        stderr += chunk;
-    });
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    try {
+    await withWatch(project.args, async nextBuild => {
         for (const step of [initial, ...edits]) {
             if (step !== initial) project.write(step.files);
             const errors = step.errors ?? [];
-            const output: string[] = [];
-            // Wait for the compiler's end-of-build marker before each edit.
-            while (true) {
-                const line = await lines.next();
-                if (line.done)
-                    throw new Error('Watch stopped before completion.\n' + output.join('\n') + stderr);
-                const summary = /Found (\d+) errors?\. Watching for file changes\./.exec(line.value);
-                if (summary) {
-                    expect(
-                        output.filter(line => line.includes('error ')),
-                        output.join('\n')
-                    ).toEqual(errors.map(error => expect.stringContaining(error)));
-                    expect(Number(summary[1])).toBe(errors.length);
-                    break;
-                }
-                output.push(line.value);
-            }
+            expect(await nextBuild()).toEqual(errors.map(error => expect.stringContaining(error)));
         }
-        expect(stderr).toBe('');
-    } finally {
-        clearTimeout(timer);
-        stop();
-        await closed;
-    }
+    });
 }
 
 const factory = "import { defineComponent } from 'san';";

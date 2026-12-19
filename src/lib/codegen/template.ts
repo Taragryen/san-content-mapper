@@ -258,7 +258,9 @@ type ${prefix}Read<P, K> = K extends keyof P ? P[K] : any;
                     inner.set('$index', 'implicitIndex');
                 }
                 yield { ...node.binding, source: 'template' };
-                yield node.index ? `] of ${items}.entries()) {\n` : ` of ${items}) {\n`;
+                // San renders no children for a null or absent list.
+                const list = `(${items} ?? [])`;
+                yield node.index ? `] of ${list}.entries()) {\n` : ` of ${list}) {\n`;
                 yield* render(node.children, inner);
                 yield '}\n}\n';
             }
