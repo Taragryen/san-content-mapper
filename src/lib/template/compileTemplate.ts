@@ -1,6 +1,6 @@
 import type san from 'san';
 import { ExprType, parseTemplate } from './sanParser.js';
-import type { Range, TemplateFilter, TemplateNode, TemplateSkip } from '../types.js';
+import type { Range, TemplateFilter, TemplateNode, TemplateProp, TemplateSkip } from '../types.js';
 import { locateExpression, splitExpressions } from './expression.js';
 import { type ElementLocation, indexTemplate } from './locations.js';
 
@@ -8,7 +8,7 @@ export class TemplateError extends Error {
     readonly range: Range;
     constructor(message: string, range: Range) {
         super(message);
-        this.range = range;
+        this.range = { start: range.start, end: range.end };
     }
 }
 
@@ -26,7 +26,8 @@ function unwrap(source: string, range: Range) {
 export function compileTemplate(
     source: string,
     skipped?: TemplateSkip[],
-    filterNames?: Map<number, string>
+    filterNames?: Map<number, string>,
+    components?: true | string[]
 ): TemplateNode[] {
     const { masked, root, elements } = indexTemplate(source);
     let tree: san.ANode;
@@ -81,11 +82,16 @@ export function compileTemplate(
         return location;
     }
 
-    function interpolation(segment: san.Expr | undefined, range: Range, output: TemplateNode[]) {
+    function interpolation(
+        segment: san.Expr | undefined,
+        range: Range,
+        output: TemplateNode[],
+        keepLiteral = false
+    ) {
         const [input, ...filters] = splitExpressions(source, range, '|');
         const path = locate(input!, segment, 'interpolation');
         if (!filters.length) {
-            if (path?.roots.length) output.push({ kind: 'read', path });
+            if (path && (keepLiteral || path.roots.length)) output.push({ kind: 'read', path });
             return;
         }
         const steps: TemplateFilter[] = [];
@@ -151,10 +157,16 @@ export function compileTemplate(
         return locate(unwrap(source, range), test.value, 'condition') ?? null;
     }
 
-    function attributes(node: san.AElement, loc: ElementLocation, output: TemplateNode[]) {
+    function attributes(
+        node: san.AElement,
+        loc: ElementLocation,
+        output: TemplateNode[],
+        props?: TemplateProp[]
+    ) {
         for (const [name, range] of loc.attributes) {
             if (/^(?:s|san)-/.test(name)) {
                 const key = name.slice(name.indexOf('-') + 1);
+                if (key === 'bind' && node.tagName === 'slot') continue;
                 if (key === 'show' || key === 'html' || key === 'bind') {
                     const path = locate(
                         unwrap(source, range),
@@ -167,7 +179,7 @@ export function compileTemplate(
                     skip(range, 'directive', name);
                 }
             } else if (
-                name.startsWith('var-') ||
+                (name.startsWith('var-') && node.tagName !== 'slot') ||
                 (name.startsWith('attr-') && source.slice(range.start, range.end).includes('{{'))
             ) {
                 skip(range, 'directive', name);
@@ -201,28 +213,80 @@ export function compileTemplate(
                 if (prop.name !== 'style' || !node.directives.show) skip(block, 'location', prop.name);
                 continue;
             }
+            const checked = props && prop.name !== 'slot';
+            const entry: TemplateProp = {
+                name: prop.name.replace(/-+(.)/g, (_, ch: string) => ch.toUpperCase()),
+                key: range.key,
+                value: range
+            };
+            if (checked) props.push(entry);
             if (prop.x) {
                 const path = locate({ start: range.start + 2, end: range.end - 2 }, prop.expr, 'binding');
                 if (path) output.push({ kind: 'binding', path });
+                entry.binding = true;
+                entry.expression = path;
+            } else if (checked && !source.slice(range.start, range.end).includes('{{')) {
+                entry.literal = prop.noValue ? true : (prop.expr as san.StringLiteral).value;
+            } else if (checked && /^{{(?:(?!}})[\s\S])*}}$/.test(source.slice(range.start, range.end))) {
+                const inner = unwrap(source, range);
+                const parts: TemplateNode[] = [];
+                interpolation(prop.expr, inner, parts, true);
+                const first = parts[0];
+                if (first?.kind === 'filter') entry.filter = first;
+                else if (first?.kind === 'read') entry.expression = first.path;
             } else {
+                if (checked) entry.mixed = true;
                 reads(prop.expr, range, output);
             }
         }
     }
 
+    function slotName(loc: ElementLocation, key: string) {
+        const range = loc.attributes.get(key);
+        if (!range) return '';
+        const name = source.slice(range.start, range.end);
+        if (name.includes('{{') || name.includes('{=')) {
+            skip(range, 'directive', key);
+            return;
+        }
+        return name;
+    }
+
     function body(node: san.AElement, loc: ElementLocation): TemplateNode[] {
         const output: TemplateNode[] = [];
-        attributes(node, loc, output);
+        const element =
+            node.tagName &&
+            node.tagName !== 'slot' &&
+            loc.start !== undefined &&
+            (components === true || components?.includes(node.tagName)) &&
+            !directive(loc, 'is')
+                ? {
+                      kind: 'element' as const,
+                      tag: node.tagName,
+                      start: loc.start,
+                      props: [] as TemplateProp[],
+                      spread: !!directive(loc, 'bind'),
+                      attributes: [] as TemplateNode[],
+                      children: output
+                  }
+                : undefined;
+        attributes(node, loc, element?.attributes ?? output, element?.props);
         let textIndex = 0;
         for (const child of node.children) {
             if ('textExpr' in child) {
                 const range = loc.texts[textIndex++];
-                if (range) reads(child.textExpr, range, output);
-                else skip(block, 'location');
+                if (range) {
+                    const texts: TemplateNode[] = [];
+                    reads(child.textExpr, range, texts);
+                    if (element && texts.length)
+                        output.push({ kind: 'projection', name: '', children: texts });
+                    else output.push(...texts);
+                } else skip(block, 'location');
                 continue;
             }
             const childLoc = locationFor(child);
             const children = body(child, childLoc);
+            let group = children;
             if (child.directives.if) {
                 const first = condition(child, childLoc);
                 const branches = [{ condition: first, children }];
@@ -231,12 +295,26 @@ export function compileTemplate(
                     const test = condition(other, otherLoc);
                     branches.push({ condition: test, children: body(other, otherLoc) });
                 }
-                output.push({ kind: 'if', branches });
-            } else {
-                output.push(...children);
+                group = [{ kind: 'if', branches }];
             }
+            if (element)
+                output.push({ kind: 'projection', name: slotName(childLoc, 'slot'), children: group });
+            else output.push(...group);
         }
-        return node.directives.for ? loopBody(node.directives.for, loc, output) : output;
+        let bodyNodes: TemplateNode[] = element ? [element] : output;
+        if (node.tagName === 'slot') {
+            const ranges = [...loc.attributes].filter(([name]) => name.startsWith('var-'));
+            const vars = (node.vars ?? []).map(({ name, expr }, index) => {
+                const attr = ranges[index];
+                const path = attr && locate(unwrap(source, attr[1]), expr, 'directive', attr[0]);
+                return { name, path };
+            });
+            const range = directive(loc, 'bind');
+            const bind =
+                range && locate(unwrap(source, range), node.directives.bind?.value, 'directive', 's-bind');
+            bodyNodes = [{ kind: 'slot', name: slotName(loc, 'name'), bind, vars, children: output }];
+        }
+        return node.directives.for ? loopBody(node.directives.for, loc, bodyNodes) : bodyNodes;
     }
 
     function loopBody(loop: san.ADirectiveFor, loc: ElementLocation, output: TemplateNode[]): TemplateNode[] {

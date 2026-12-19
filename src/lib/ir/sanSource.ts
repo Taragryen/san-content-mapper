@@ -19,11 +19,12 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     const scriptText = blockText('script');
     const templateText = blockText('template');
     const script = computed(() => pipeline.compileScript(fileName, scriptText()));
+    const components = computed(() => script()?.components);
     const template = computed(() => {
         try {
             const skipped: TemplateSkip[] = [];
             const filterNames = new Map<number, string>();
-            const nodes = pipeline.compileTemplate(templateText(), skipped, filterNames);
+            const nodes = pipeline.compileTemplate(templateText(), skipped, filterNames, components());
             return { nodes, skipped, filterNames };
         } catch (error) {
             if (error instanceof TemplateError) return error;

@@ -4,6 +4,12 @@ export interface Range {
     end: number;
 }
 
+export type EventPayload =
+    | string
+    | { method: string; index: number }
+    | { data: string }
+    | { fields: [string, EventPayload][] };
+
 export interface ScriptIR {
     /** Existing local export. Its script stays intact in beforeExport. */
     name?: string;
@@ -12,6 +18,10 @@ export interface ScriptIR {
     /** Single explicit data type argument, with the opening parenthesis of the call. */
     factory?: Range & { open: number };
     dataTypes?: string;
+    components?: true | string[];
+    events?: { name: string; type: EventPayload }[];
+    /** Where to attach the type-only contract to the selected constructor. */
+    contract?: { kind: 'factory' | 'class'; start: number; end: number; generic: boolean; open: boolean };
     filters?: string[];
     beforeExport: Range;
     expressionAndRest: Range;
@@ -44,7 +54,35 @@ export interface TemplateFilter {
     args: (TemplateExpression | undefined)[];
 }
 
+export interface TemplateProp {
+    name: string;
+    key: number;
+    value: Range;
+    mixed?: boolean;
+    binding?: boolean;
+    literal?: string | boolean;
+    expression?: TemplateExpression;
+    filter?: Extract<TemplateNode, { kind: 'filter' }>;
+}
+
 export type TemplateNode =
+    | {
+          kind: 'slot';
+          bind?: TemplateExpression;
+          name?: string;
+          vars: { name: string; path?: TemplateExpression }[];
+          children: TemplateNode[];
+      }
+    | { kind: 'projection'; name?: string; children: TemplateNode[] }
+    | {
+          kind: 'element';
+          tag: string;
+          start: number;
+          props: TemplateProp[];
+          spread: boolean;
+          attributes: TemplateNode[];
+          children: TemplateNode[];
+      }
     | { kind: 'filter'; input?: TemplateExpression; steps: TemplateFilter[] }
     | { kind: 'read'; path: TemplateExpression }
     | { kind: 'binding'; path: TemplateExpression }

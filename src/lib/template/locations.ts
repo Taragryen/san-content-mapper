@@ -3,7 +3,8 @@ import type { Range } from '../types.js';
 
 export interface ElementLocation {
     tag: string;
-    attributes: Map<string, Range>;
+    start?: number;
+    attributes: Map<string, Range & { key: number }>;
     texts: Range[];
 }
 
@@ -15,7 +16,7 @@ export function indexTemplate(source: string) {
     const root: ElementLocation = { tag: '', attributes: new Map(), texts: [] };
     const elements: ElementLocation[] = [];
     const stack = [root];
-    let attributes = new Map<string, Range>();
+    let attributes = new Map<string, Range & { key: number }>();
     const parser = new Parser(
         {
             onattribute(name, value, quote) {
@@ -23,10 +24,11 @@ export function indexTemplate(source: string) {
                 const end = parser.endIndex;
                 const from = quote ? source.indexOf(quote, start) + 1 : source.indexOf('=', start) + 1;
                 const pos = value ? source.indexOf(value, from) : end;
-                if (pos >= start && pos <= end) attributes.set(name, { start: pos, end: pos + value.length });
+                if (pos >= start && pos <= end)
+                    attributes.set(name, { key: start, start: pos, end: pos + value.length });
             },
             onopentag(tag) {
-                const element = { tag, attributes, texts: [] };
+                const element = { tag, start: parser.startIndex + 1, attributes, texts: [] };
                 attributes = new Map();
                 stack.push(element);
                 elements.push(element);

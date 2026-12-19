@@ -5,6 +5,7 @@ import type {
     ObjectLiteralExpression,
     PropertyName
 } from 'typescript/ast';
+import { collectEvents } from './events.js';
 import type { TypeScript } from '../typescript/loadTypeScript.js';
 import type { ScriptIR } from '../types.js';
 
@@ -30,10 +31,31 @@ export function componentOptions(
         : options && ts.isObjectLiteralExpression(options)
           ? options.properties
           : [];
+    const generic = ts.isClassDeclaration(node)
+        ? !!node.heritageClauses?.find(c => c.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.typeArguments
+              ?.length
+        : !!node.typeArguments?.length;
+    let open = false;
+    if (options && !ts.isObjectLiteralExpression(options)) result.components = true;
+    const events: NonNullable<ScriptIR['events']> = [];
     for (const member of members) {
+        if (
+            ts.isSpreadAssignment(member) ||
+            ('name' in member && member.name && key(member.name) === 'components')
+        )
+            result.components = true;
+        if (ts.isMethodDeclaration(member) && !member.modifiers?.some(ts.isStaticKeyword)) {
+            collectEvents(ts, member, key(member.name), events);
+        }
         if (!ts.isPropertyAssignment(member) && !ts.isPropertyDeclaration(member)) continue;
         const value = member.initializer;
         if (!value || !ts.isObjectLiteralExpression(value)) continue;
+        if (key(member.name) === 'components') {
+            const keys = value.properties.map(item =>
+                ts.isSpreadAssignment(item) ? undefined : key(item.name)
+            );
+            if (keys.every(k => k !== undefined)) result.components = keys;
+        }
         if (key(member.name) === 'filters') {
             result.filters = [];
             for (const item of value.properties) {
@@ -42,7 +64,24 @@ export function componentOptions(
                 if (name) result.filters.push(name);
             }
         }
-        if (key(member.name) === 'dataTypes') result.dataTypes = fields(value);
+        if (key(member.name) === 'dataTypes') {
+            result.dataTypes = fields(value);
+            open = value.properties.some(item => ts.isSpreadAssignment(item) || key(item.name) === undefined);
+        }
+    }
+    if (events.length) result.events = events;
+    if (
+        !members.some(
+            member => 'name' in member && member.name && key(member.name) === 'san-content-mapper:contract'
+        )
+    ) {
+        result.contract = {
+            kind: ts.isClassDeclaration(node) ? 'class' : 'factory',
+            start: ts.isClassDeclaration(node) ? node.members.pos : node.getStart(),
+            end: node.end,
+            generic,
+            open
+        };
     }
     return result;
 
