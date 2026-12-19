@@ -21,6 +21,7 @@ export interface MapperFrontend {
 
 interface Project {
     pipeline: IRPipeline;
+    checkJs: boolean;
     sources: Map<string, SanSource>;
 }
 
@@ -37,14 +38,18 @@ export function createContentMapper(frontend: MapperFrontend = {}): ContentMappe
 
     return {
         diagnosticSource: 'san',
-        openProject({ projectHandle, configFileName }) {
+        openProject({ projectHandle, configFileName, compilerOptions }) {
             const directory = configFileName ? dirname(configFileName) : process.cwd();
             const manifest = resolveTypeScriptPackageJson(directory);
             const ts = loadTypeScript(manifest);
             const pipeline = (frontend.createPipeline ?? createIRPipeline)(ts);
             closeProject(projectHandle);
-            projects.set(projectHandle, { pipeline, sources: new Map() });
-            return { configIdentity: 'typescript@' + ts.version, watchedFiles: [manifest] };
+            const checkJs = compilerOptions.checkJs === true;
+            projects.set(projectHandle, { pipeline, sources: new Map(), checkJs });
+            return {
+                configIdentity: 'typescript@' + ts.version + (checkJs ? ':checkJs' : ''),
+                watchedFiles: [manifest]
+            };
         },
         closeProject,
         transform({ fileName, content, projectHandle }) {
@@ -66,7 +71,7 @@ export function createContentMapper(frontend: MapperFrontend = {}): ContentMappe
             if ('code' in ir) {
                 return { extension: '.ts', text: 'export {};', mappings: [], diagnostics: [ir] };
             }
-            return toTransformResult(generateServiceScript(ir, frontend.codegen), ir);
+            return toTransformResult(generateServiceScript(ir, frontend.codegen), ir, project.checkJs);
         },
         dispose() {
             for (const handle of projects.keys()) closeProject(handle);

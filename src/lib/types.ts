@@ -13,6 +13,8 @@ export type EventPayload =
 export interface ScriptIR {
     /** Existing local export. Its script stays intact in beforeExport. */
     name?: string;
+    /** JavaScript options exported directly or passed to the san-store connector. */
+    jsOptions?: Range & { connectorEnd?: number; dataKeys: string[] };
     /** Explicit generic takes precedence over defaults. */
     explicitData?: boolean;
     /** Single explicit data type argument, with the opening parenthesis of the call. */

@@ -18,7 +18,8 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
     }
     const scriptText = blockText('script');
     const templateText = blockText('template');
-    const script = computed(() => pipeline.compileScript(fileName, scriptText()));
+    const scriptLang = computed(() => blocks().scriptLang);
+    const script = computed(() => pipeline.compileScript(fileName, scriptText(), scriptLang()));
     const components = computed(() => script()?.components);
     const template = computed(() => {
         try {
@@ -49,7 +50,7 @@ export function createSanSource(pipeline: IRPipeline, fileName: string, initial:
                 start: ranges.script.start,
                 length: scriptText().length,
                 messageText:
-                    'Expected a default export or one named San component (defineComponent or class extending Component).'
+                    'Expected a San component (defineComponent, class extending Component, or a JavaScript options object).'
             };
         }
         const compiled = template();

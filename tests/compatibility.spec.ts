@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { expect, test } from 'vitest';
 import { createProject } from './tsc.js';
 
@@ -17,19 +18,22 @@ ${script}
     );
 }
 
-test('records unsupported plain objects and san-store wrappers in the original Todo sources', () => {
-    createProject().check(
+const titleError = "ColorPicker.san(8,18): error TS2339: Property 'title' does not exist on type 'string'";
+
+test('checks original Todo JS components and rechecks edits inside a san-store wrapper', () => {
+    const { check } = createProject();
+    check(
         {
-            'Add.san': read('Add'),
-            'ColorPicker.san': read('ColorPicker'),
-            'TimePickerLayer.san': read('TimePickerLayer')
+            'category/Add.san': read('Add'),
+            'ui/ColorPicker.san': read('ColorPicker'),
+            'ui/TimePickerLayer.san': read('TimePickerLayer')
         },
-        [
-            'Add.san(12,9): error san1002',
-            'ColorPicker.san(12,9): error san1002',
-            'TimePickerLayer.san(7,9): error san1002'
-        ]
+        [titleError]
     );
+    check({ 'ui/ColorPicker.san': read('ColorPicker').replace('item.title', 'item') });
+    check({ 'category/Add.san': read('Add').replace('{= title =}', '{= typo =}') }, [
+        "Add.san(3,74): error TS2339: Property 'typo'"
+    ]);
 });
 
 // An optional local checkout covers the entire upstream set without fetching it in CI.
@@ -39,17 +43,39 @@ if (checkout) {
         test(`classifies all original ${example} components`, () => {
             const root = checkout + '/example/' + example + '/src/';
             const files: Record<string, string> = {};
-            const errors: string[] = [];
-            for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()) {
-                if (!path.endsWith('.san')) continue;
-                const name = path.replace(/[\\/]/g, '-');
-                const source = readFileSync(root + path, 'utf8');
-                files[name] = source;
-                const line = source.split(/\r?\n/).indexOf('<script>') + 1;
-                errors.push(`${name}(${line},9): error san1002`);
+            for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+                if (path.endsWith('.san')) files[path] = readFileSync(root + path, 'utf8');
             }
-            expect(errors).toHaveLength(10);
-            createProject().check(files, errors);
+            expect(Object.keys(files)).toHaveLength(10);
+            const errors = [
+                "Form.san(9,41): error TS2540: Cannot assign to 'endTimeDate'",
+                "Form.san(9,96): error TS2540: Cannot assign to 'endTimeHour'"
+            ];
+            if (example === 'todos-store')
+                errors.push("CalendarLayer.san(4,47): error TS2339: Property 'prevMonth'");
+            errors.push(titleError);
+            if (example === 'todos-store') {
+                // These fields are supplied by another instance at runtime.
+                errors.push(
+                    "TimePickerLayer.san(2,61): error TS2339: Property 'left'",
+                    "TimePickerLayer.san(2,78): error TS2339: Property 'top'",
+                    "TimePickerLayer.san(3,37): error TS2339: Property 'datasource'",
+                    "TimePickerLayer.san(3,72): error TS2339: Property 'value'"
+                );
+            }
+            const { check } = createProject();
+            check(files, errors);
+
+            // Prove that every source was checked, including the clean files.
+            const probes: string[] = [];
+            for (const path of Object.keys(files).sort()) {
+                files[path] = files[path]!.trimStart().replace(
+                    /<template>[\s\S]*?<\/template>/,
+                    '<template>{{ compatProbe }}</template>'
+                );
+                probes.push(`${basename(path)}(1,14): error TS2339: Property 'compatProbe'`);
+            }
+            check(files, probes);
         });
     }
 }

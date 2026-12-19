@@ -4,7 +4,9 @@
 
 **M0 已达到验收标准。** 开发机与 CI 共用 `pnpm check`。
 
-**M7 已建立兼容性与性能基线（16、17）。** [兼容性矩阵与测量方法](docs/compatibility.md)记录了两个 Todo 示例和 100、1,000、5,000 文件的测试结果。修正了可选数组循环的误报。干净副本在默认和生产环境各通过 87 项测试。20 个原始 JavaScript 组件均报 `san1002`，相关语法支持仍属 15。当前数据不足以支持重写代码生成器。
+**工作项 15 已支持 JavaScript 选项对象与 san-store 的常见写法。** [JavaScript 回归测试](tests/javascript.spec.ts)覆盖对象导出、导入别名、动态字段、跨组件检查、`checkJs` 和切换脚本语言。干净副本在默认和生产环境各通过 94 项测试。两个 Todo 示例的 20 个原始组件均进入模板检查，14 个无诊断，其余 6 个共 11 条诊断，含 4 条[已知误报](docs/compatibility.md)。`s-ref`、`s-is`、自定义分隔符与 `san-composition` 仍待实现。
+
+**M7 已建立兼容性与性能基线（16、17）。** [兼容性矩阵与测量方法](docs/compatibility.md)记录了两个 Todo 示例和 100、1,000、5,000 文件的测试结果。修正了可选数组循环的误报。干净副本在默认和生产环境各通过 87 项测试。[M7 基线版本](https://github.com/Taragryen/san-content-mapper/commit/f1412bd)中 20 个原始 JavaScript 组件均报 `san1002`。当前数据不足以支持重写代码生成器。
 
 **M6 已验证增量更新与声明（13、14）。** [5 项回归测试](tests/incremental.spec.ts)覆盖常驻 watch 下的模板语法恢复与子组件更新、跨进程增量检查的坐标变化，以及 San 和纯 TypeScript 项目对声明的使用。在干净副本中，默认和生产环境各通过 82 项测试。Demo 两处诊断符合预期，修正后通过。用法见 [监听模式与声明生成](docs/type-checking.md#watch-mode-and-declarations)。
 

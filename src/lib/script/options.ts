@@ -3,6 +3,7 @@ import type {
     ClassDeclaration,
     Expression,
     ObjectLiteralExpression,
+    Node,
     PropertyName
 } from 'typescript/ast';
 import { collectEvents } from './events.js';
@@ -13,13 +14,28 @@ type AST = TypeScript['ast'];
 
 export function componentOptions(
     ts: AST,
-    node: CallExpression | ClassDeclaration,
+    node: CallExpression | ClassDeclaration | ObjectLiteralExpression,
     imported: (expr: Expression) => string | undefined
 ): Partial<ScriptIR> {
     const result: Partial<ScriptIR> = {};
-    if (ts.isClassDeclaration(node) || node.typeArguments?.length) result.explicitData = true;
-    const options = ts.isCallExpression(node) ? node.arguments[0] : undefined;
-    if (ts.isCallExpression(node) && node.typeArguments?.length === 1) {
+    if (ts.isClassDeclaration(node) || (ts.isCallExpression(node) && node.typeArguments?.length))
+        result.explicitData = true;
+    const options = ts.isCallExpression(node)
+        ? node.arguments[0]
+        : ts.isObjectLiteralExpression(node)
+          ? node
+          : undefined;
+    const connector =
+        ts.isCallExpression(node) && ts.isCallExpression(node.expression) ? node.expression : undefined;
+    if (options && ts.isObjectLiteralExpression(options) && (node === options || connector)) {
+        result.jsOptions = {
+            start: node.getStart(),
+            end: node.end,
+            connectorEnd: connector?.end,
+            dataKeys: jsDataKeys(ts, options, connector?.arguments[0])
+        };
+    }
+    if (!connector && ts.isCallExpression(node) && node.typeArguments?.length === 1) {
         result.factory = {
             start: node.expression.getStart(),
             end: node.expression.end,
@@ -34,7 +50,7 @@ export function componentOptions(
     const generic = ts.isClassDeclaration(node)
         ? !!node.heritageClauses?.find(c => c.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.typeArguments
               ?.length
-        : !!node.typeArguments?.length;
+        : ts.isCallExpression(node) && !!node.typeArguments?.length;
     let open = false;
     if (options && !ts.isObjectLiteralExpression(options)) result.components = true;
     const events: NonNullable<ScriptIR['events']> = [];
@@ -49,6 +65,8 @@ export function componentOptions(
         }
         if (!ts.isPropertyAssignment(member) && !ts.isPropertyDeclaration(member)) continue;
         const value = member.initializer;
+        if (result.jsOptions && value && ts.isFunctionExpression(value))
+            collectEvents(ts, value, key(member.name), events);
         if (!value || !ts.isObjectLiteralExpression(value)) continue;
         if (key(member.name) === 'components') {
             const keys = value.properties.map(item =>
@@ -149,4 +167,60 @@ export function componentOptions(
                 return 'unknown';
         }
     }
+}
+
+// JavaScript components can acquire fields after initData via the store or this.data.
+// Admit only literal keys, leaving undeclared template roots subject to normal checks.
+function jsDataKeys(ts: AST, options: ObjectLiteralExpression, state?: Expression) {
+    const keys = new Set<string>();
+    if (state && ts.isObjectLiteralExpression(state)) {
+        for (const prop of state.properties) {
+            if ('name' in prop && prop.name && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)))
+                keys.add(prop.name.text);
+        }
+    }
+    function visit(node: Node) {
+        // Arrow callbacks share this. Ordinary nested functions and classes do not.
+        if (
+            (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) ||
+            ts.isClassExpression(node) ||
+            ts.isClassDeclaration(node)
+        )
+            return;
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+            const method = node.expression;
+            const target = method.expression;
+            const path = node.arguments[0];
+            if (
+                (method.name.text === 'get' || method.name.text === 'set') &&
+                ts.isPropertyAccessExpression(target) &&
+                target.name.text === 'data' &&
+                ts.isThisExpression(target.expression) &&
+                path &&
+                ts.isStringLiteral(path)
+            ) {
+                const root = path.text.split(/[.[]/, 1)[0];
+                if (root) keys.add(root);
+            }
+        }
+        node.forEachChild(visit);
+    }
+    function methods(object: ObjectLiteralExpression) {
+        for (const member of object.properties) {
+            if (ts.isMethodDeclaration(member) && member.body) visit(member.body);
+            if (ts.isPropertyAssignment(member) && ts.isFunctionExpression(member.initializer))
+                visit(member.initializer.body);
+        }
+    }
+    methods(options);
+    for (const member of options.properties) {
+        if (!ts.isPropertyAssignment(member) || !ts.isObjectLiteralExpression(member.initializer)) continue;
+        const name = member.name;
+        if (
+            (ts.isIdentifier(name) || ts.isStringLiteral(name)) &&
+            (name.text === 'computed' || name.text === 'filters')
+        )
+            methods(member.initializer);
+    }
+    return [...keys];
 }

@@ -1,10 +1,10 @@
-import type { Expression, MethodDeclaration, Node, CallExpression } from 'typescript/ast';
+import type { Expression, FunctionExpression, MethodDeclaration, Node, CallExpression } from 'typescript/ast';
 import type { TypeScript } from '../typescript/loadTypeScript.js';
 import type { EventPayload, ScriptIR } from '../types.js';
 
 export function collectEvents(
     ts: TypeScript['ast'],
-    method: MethodDeclaration,
+    method: MethodDeclaration | FunctionExpression,
     name: string | undefined,
     events: NonNullable<ScriptIR['events']>
 ) {

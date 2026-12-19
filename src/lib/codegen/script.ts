@@ -3,6 +3,7 @@ import type { Code, EventPayload, Range, ScriptIR } from '../types.js';
 export function* generateScript(script: ScriptIR, prefix: string, slots: boolean): Generator<Code> {
     const component = prefix + 'component';
     const factory = script.factory;
+    const js = script.jsOptions;
     const contract =
         script.contract?.generic || script.dataTypes || script.events || slots ? script.contract : undefined;
     function* copy(range: Range): Generator<Code> {
@@ -22,6 +23,15 @@ export function* generateScript(script: ScriptIR, prefix: string, slots: boolean
         }
     }
     function* copyFactory(range: Range): Generator<Code> {
+        if (js && js.start >= range.start && js.end <= range.end) {
+            yield { start: range.start, end: js.start, source: 'script' };
+            yield `${prefix}options(`;
+            yield { start: js.start, end: js.connectorEnd ?? js.end, source: 'script' };
+            yield ')';
+            if (js.connectorEnd) yield { start: js.connectorEnd, end: js.end, source: 'script' };
+            yield { start: js.end, end: range.end, source: 'script' };
+            return;
+        }
         if (!factory || factory.start < range.start || factory.end > range.end) {
             yield { ...range, source: 'script' };
             return;
@@ -84,6 +94,14 @@ export function* generateScript(script: ScriptIR, prefix: string, slots: boolean
             yield `declare function ${prefix}expose<C>(ctor: C): C & {readonly "san-content-mapper:contract": ${prefix}Contract};\n`;
         }
     }
+    if (js) {
+        // Infer the options independently. San's factory constraints can erase
+        // all method and filter names when a JS callback lacks annotations.
+        const connect = js.connectorEnd ? '(connector: unknown) => ' : '';
+        yield `declare const ${prefix}options: ${connect}<O extends {}>(
+    options: O & ThisType<import('san').Component<{}> & O>
+) => import('san').DefinedComponentClass<O extends { initData(): infer D extends {} } ? D : {}, O>;\n`;
+    }
     if (factory) {
         yield `declare function ${prefix}define(factory: typeof import('san').defineComponent):
     <D extends {}>() => <O extends {}>(...args: Parameters<typeof factory<D, O>>) => ReturnType<typeof factory<D, O>>;\n`;
@@ -95,17 +113,24 @@ export function generateContext(script: ScriptIR, p: string) {
     // Omit overlapping keys before merging so incompatible types never intersect to never.
     // With no explicit type, San infers T through Partial<T> and can lose optional modifiers.
     const data = script.explicitData ? `${p}Merge<${p}Defaults, ${p}Instance["d"]>` : `${p}Defaults`;
+    const keys = script.jsOptions?.dataKeys.map(key => JSON.stringify(key)).join(' | ');
+    const schema = script.dataTypes ?? '{}';
+    const base = keys ? `${p}Merge<Record<${keys}, any>, ${schema}>` : schema;
+    // Empty array defaults in JS are often populated by later data.set calls.
+    const defaults = script.jsOptions
+        ? `{ [K in keyof D]: D[K] extends never[] ? K extends keyof ${schema} ? (${schema})[K] : any[] : D[K] }`
+        : 'D';
     return `declare const ${p}instance: InstanceType<typeof ${p}component>;
 type ${p}Instance = typeof ${p}instance;
 type ${p}Merge<A, B> = A extends unknown ? Omit<A, keyof B> & B : never;
-type ${p}Defaults = ${p}Instance extends { initData(): infer D } ? D : {};
+type ${p}Defaults = ${p}Instance extends { initData(): infer D } ? ${defaults} : {};
 type ${p}Data = ${data};
 declare const ${p}filters: ${p}Instance extends { filters: infer F } ? F :
     typeof ${p}component extends { filters: infer F } ? F : {};
 type ${p}Computed = ${p}Instance extends { computed: infer C } ? C :
     typeof ${p}component extends { computed: infer C } ? C : {};
 type ${p}Result<F> = F extends (...args: never[]) => infer T ? (0 extends 1 & T ? unknown : T) : unknown;
-declare const ${p}ctx: ${p}Merge<${p}Merge<${script.dataTypes ?? '{}'}, ${p}Data>, {
+declare const ${p}ctx: ${p}Merge<${p}Merge<${base}, ${p}Data>, {
     readonly [K in keyof ${p}Computed]: ${p}Result<${p}Computed[K]>
 }>;\n`;
 }

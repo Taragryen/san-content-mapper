@@ -2,9 +2,28 @@
 
 ## Component types
 
-- Accepts TypeScript components created with `defineComponent`, `san.defineComponent` or `class extends Component<Data>`. Supports default, namespace and aliased named imports from `san`. An unbound `defineComponent` is still recognized for ambient declarations. A default export takes priority. Without one, export exactly one local component by name. An unresolved or ambiguous component produces `san1002`. This includes plain object exports and `connect.san` wrappers in the [Todo examples](compatibility.md).
+- Accepts TypeScript components created with `defineComponent`, `san.defineComponent` or `class extends Component<Data>`. Supports default, namespace and aliased named imports from `san`. An unbound `defineComponent` is still recognized for ambient declarations. A default export takes priority. Without one, export exactly one local component by name. An unresolved or ambiguous component produces `san1002`.
 - Builds template data from inline `dataTypes`, the return type of `initData()`, explicit data generics and readonly `computed` results, in increasing order of precedence. A higher-priority field replaces the entire lower-priority field, including optionality. Methods use the instance signature. Classes can supply static `computed`, `dataTypes` and `filters` objects.
 - Recognizes San `DataTypes` validators for strings, numbers, booleans, symbols, arrays and objects, plus `arrayOf`, `objectOf`, `shape`, `exact`, literal `oneOf` and `oneOfType`. Fields are optional unless marked `.isRequired`. Unsupported validators in a literal schema yield `unknown`. The mapper does not evaluate dynamic schemas or check runtime validation rules.
+
+## JavaScript options
+
+In a plain `<script>`, `<script lang="js">` or `<script lang="javascript">`, export an inline options object directly or wrap it with `connect.san(state, actions)({ ... })`. The connector must be a named import from `san-store`, optionally aliased.
+
+```html
+<template><span s-for="item in items">{{ item.title }}</span></template>
+<script>
+  export default {
+    initData() {
+      return { items: [{ title: 'San' }] };
+    },
+  };
+</script>
+```
+
+The mapper infers `item.title` as a string. An empty array uses the corresponding inline `dataTypes` entry if available and falls back to `any[]`. Literal state keys and paths such as `this.data.set('user.id', id)` introduce top-level fields with type `any` unless the component supplies a stronger type. Fields supplied solely by another instance can produce [false positives](compatibility.md).
+
+For these object exports the mapper checks templates and script syntax by default. Set `checkJs` to `true` to report semantic errors in the copied script too, including unresolved imports. The script is projected into virtual TypeScript, so strict settings can flag untyped parameters. Native JavaScript and JSDoc inference are not implemented. Factory calls and classes retain their existing TypeScript checks.
 
 ## Template expressions
 

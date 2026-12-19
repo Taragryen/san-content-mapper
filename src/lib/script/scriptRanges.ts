@@ -1,10 +1,17 @@
-import type { BindingName, CallExpression, ClassDeclaration, Expression, SourceFile } from 'typescript/ast';
+import type {
+    BindingName,
+    CallExpression,
+    ClassDeclaration,
+    Expression,
+    ObjectLiteralExpression,
+    SourceFile
+} from 'typescript/ast';
 import type { TypeScript } from '../typescript/loadTypeScript.js';
 import type { ScriptIR } from '../types.js';
 import { componentOptions } from './options.js';
 
 type AST = TypeScript['ast'];
-type Component = CallExpression | ClassDeclaration;
+type Component = CallExpression | ClassDeclaration | ObjectLiteralExpression;
 
 // Keep the original ambient defineComponent shorthand unless a local binding shadows it.
 function sanImports(ts: AST, file: SourceFile) {
@@ -24,20 +31,20 @@ function sanImports(ts: AST, file: SourceFile) {
         if (ts.isImportDeclaration(node)) {
             const clause = node.importClause;
             if (!clause) continue;
-            const san =
-                ts.isStringLiteral(node.moduleSpecifier) &&
-                node.moduleSpecifier.text === 'san' &&
-                clause.phaseModifier !== ts.SyntaxKind.TypeKeyword;
+            const moduleName =
+                ts.isStringLiteral(node.moduleSpecifier) && clause.phaseModifier !== ts.SyntaxKind.TypeKeyword
+                    ? node.moduleSpecifier.text
+                    : undefined;
+            const san = moduleName === 'san';
             if (clause.name) bindings.set(clause.name.text, san ? '*' : '');
             const names = clause.namedBindings;
             if (names && ts.isNamespaceImport(names)) bindings.set(names.name.text, san ? '*' : '');
             else if (names) {
                 for (const item of names.elements) {
                     const name = (item.propertyName ?? item.name).text;
-                    bindings.set(
-                        item.name.text,
-                        san && !item.isTypeOnly ? (name === 'default' ? '*' : name) : ''
-                    );
+                    const store = moduleName === 'san-store' && name === 'connect';
+                    const binding = san ? (name === 'default' ? '*' : name) : store ? 'store.connect' : '';
+                    bindings.set(item.name.text, item.isTypeOnly ? '' : binding);
                 }
             }
         } else if (ts.isVariableStatement(node)) {
@@ -65,7 +72,8 @@ function sanImports(ts: AST, file: SourceFile) {
     };
 }
 
-export function getScriptRanges(ts: AST, file: SourceFile): ScriptIR | undefined {
+export function getScriptRanges(ts: AST, file: SourceFile, lang?: string): ScriptIR | undefined {
+    const javascript = !lang || lang === 'js' || lang === 'javascript';
     const imported = sanImports(ts, file);
     const locals = new Map<string, Component>();
     const exported = new Set<string>();
@@ -74,10 +82,25 @@ export function getScriptRanges(ts: AST, file: SourceFile): ScriptIR | undefined
     const isFactory = (expr: Expression): expr is CallExpression =>
         ts.isCallExpression(expr) && imported(expr.expression) === 'defineComponent';
 
+    function isOptions(expr: Expression): expr is ObjectLiteralExpression | CallExpression {
+        if (!javascript) return false;
+        if (ts.isObjectLiteralExpression(expr)) return true;
+        // Only connect.san(state, actions)({ ... }) from a named san-store import.
+        if (!ts.isCallExpression(expr) || !ts.isCallExpression(expr.expression)) return false;
+        const target = expr.expression.expression;
+        return (
+            ts.isPropertyAccessExpression(target) &&
+            target.name.text === 'san' &&
+            imported(target.expression) === 'store.connect' &&
+            expr.arguments.length === 1 &&
+            ts.isObjectLiteralExpression(expr.arguments[0]!)
+        );
+    }
+
     for (const node of file.statements) {
         if (ts.isExportAssignment(node) && !node.isExportEquals) {
             if (ts.isIdentifier(node.expression)) primary = node.expression.text;
-            else if (isFactory(node.expression))
+            else if (isFactory(node.expression) || isOptions(node.expression))
                 direct = { start: node.getStart(file), component: node.expression };
             else return;
         } else if (

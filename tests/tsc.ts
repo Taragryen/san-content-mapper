@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { expect, onTestFinished } from 'vitest';
 
 export function sfc(template: string, script: string) {
@@ -17,13 +18,17 @@ export function createProject(compilerOptions: Record<string, unknown> = { noEmi
         JSON.stringify({
             compilerOptions: { strict: true, ...compilerOptions },
             contentMappers: mapper ? [{ package: '..' }] : undefined,
-            include: mapper ? ['*.san'] : ['*.ts']
+            include: mapper ? ['**/*.san'] : ['*.ts']
         })
     );
     const args = ['node_modules/typescript/bin/tsc', '-p', dir, '--pretty', 'false', '--locale', 'en'];
     if (mapper) args.push('--runExternalCode');
     function write(files: Record<string, string>) {
-        for (const [file, source] of Object.entries(files)) writeFileSync(dir + '/' + file, source);
+        for (const [file, source] of Object.entries(files)) {
+            const path = dir + '/' + file;
+            if (dirname(path) !== dir) mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, source);
+        }
     }
     function check(files: Record<string, string>, errors: string[] = []) {
         write(files);

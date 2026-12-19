@@ -6,12 +6,17 @@
 
 样本取自 [baidu/san 的固定提交 7818ad3](https://github.com/baidu/san/tree/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example)。两个项目都声明依赖 San `^3.7.5`。测试将原始组件放进独立的严格模式工程，以真实 `tsc` 检查每个文件的诊断，不运行示例的 webpack、路由或业务脚本。
 
-| 上游项目                                                                                                            | 原始组件 | 结果                                                          |
-| ------------------------------------------------------------------------------------------------------------------- | -------: | ------------------------------------------------------------- |
-| [todos-esnext](https://github.com/baidu/san/tree/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-esnext/src) |       10 | 全部是 JavaScript 对象默认导出，均报 `san1002`                |
-| [todos-store](https://github.com/baidu/san/tree/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-store/src)   |       10 | 6 个对象默认导出、4 个 `connect.san` 包装组件，均报 `san1002` |
+[JavaScript 选项对象](type-checking.md#javascript-options)支持加入后，16 个直接导出和 4 个 `connect.san` 包装组件都能进入模板检查。以下结果使用默认的 `checkJs` 设置，保留原目录和相对导入，仅复制 `.san` 文件。脚本依赖是否齐全、业务运行结果和完整项目构建均未验证。
 
-这 20 个组件都在识别脚本导出时停止，模板没有进入类型检查。当前只支持 [TypeScript 组件声明](type-checking.md#component-types)。后续扩展导出语法时，需要同步更新原文件的预期结果。
+| 上游项目                                                                                                            | 原始组件 | 无诊断 | 模板诊断 |
+| ------------------------------------------------------------------------------------------------------------------- | -------: | -----: | -------: |
+| [todos-esnext](https://github.com/baidu/san/tree/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-esnext/src) |       10 |      8 |        3 |
+| [todos-store](https://github.com/baidu/san/tree/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-store/src)   |       10 |      6 |        8 |
+
+- 两个项目的 `ColorPicker.san` 都在字符串上读取 `item.title`。两个 `Form.san` 各有两处双向绑定写入计算属性 `endTimeDate` 和 `endTimeHour`，按当前只读规则报告 TS2540。
+- [todos-store 的 CalendarLayer](https://github.com/baidu/san/blob/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-store/src/ui/CalendarLayer.san) 绑定 `prevMonth`，脚本写成了 `presanonth`，第 4 行第 47 列报 TS2339。
+- **已知误报**　[TimePicker](https://github.com/baidu/san/blob/7818ad38bda7c48cd4a296ce8568f23ec1b1d400/example/todos-store/src/ui/TimePicker.san) 在运行时给 `TimePickerLayer` 设置 `left`、`top`、`datasource` 和 `value`。这四个字段未在接收组件内声明，均报 TS2339。
+- **已知漏报**　静态可见的 store 状态键、`this.data.get/set` 的字面量根字段缺少类型来源时按 `any` 处理，无法检查这些值的深层属性。空数组缺少元素声明时同理。
 
 ### 模板回归
 
@@ -26,7 +31,7 @@
 
 ### 复现
 
-默认 5 项测试无需网络。若已有上述提交的 San 源码，在第二条测试命令中把路径指向其根目录，可增加两个完整示例的检查。测试会核对每个项目的文件数量、错误码和坐标。
+默认 5 项测试无需网络。若已有上述提交的 San 源码，在第二条测试命令中把路径指向其根目录，可增加两个完整示例的检查。测试会核对每个项目的文件数量、错误码和坐标，再把各副本的模板替换为同一条未声明字段读取，逐个验证 TS2339，避免漏掉无诊断的文件。
 
 ```sh
 pnpm build
@@ -36,7 +41,7 @@ SAN_CHECKOUT=/path/to/san pnpm test:run tests/compatibility.spec.ts
 
 ## 性能基准
 
-在可使用文件监听和 `ps` 的 macOS 或 Linux 终端运行 `pnpm bench`。[基准脚本](../tests/benchmark.ts)会构建映射器，依次创建三个独立工程并输出 JSON，含每次编辑的耗时。每个组件都有数组循环、索引、插值和点击事件，组件之间没有依赖。此项单独运行，不在 CI 中设性能门槛。
+以下为 [M7 版本 f1412bd](https://github.com/Taragryen/san-content-mapper/commit/f1412bd) 的测量记录。在可使用文件监听和 `ps` 的 macOS 或 Linux 终端运行 `pnpm bench`。[基准脚本](../tests/benchmark.ts)会构建映射器，依次创建三个独立工程并输出 JSON，含每次编辑的耗时。每个组件都有数组循环、索引、插值和点击事件，组件之间没有依赖。此项单独运行，不在 CI 中设性能门槛。
 
 | 文件数 | 冷启动 ms | 首次全量 ms | 编辑 P50 ms | 编辑 P95 ms | 进程组峰值 MiB | 单文件 RPC P50 / P95 ms |
 | -----: | --------: | ----------: | ----------: | ----------: | -------------: | ----------------------: |

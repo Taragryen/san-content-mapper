@@ -50,4 +50,14 @@ export interface TransformResult {
     extension: '.ts';
     mappings: SpanMapping[];
     diagnostics?: TransformDiagnostic[];
+    diagnosticDirectives?: {
+        unusedExpectDirectiveDiagnostics: [];
+        directives: [
+            originalStart: number,
+            originalLength: number,
+            virtualStart: number,
+            virtualEnd: number,
+            policy: 0
+        ][];
+    };
 }
